@@ -366,6 +366,14 @@ dropped. Settings keeps the one-line hint "Set the Karoo's trainer card to Read-
 - Paused (ours or the Karoo's) and finished: recovery, 50 % FTP, at least 80 W (100 W without FTP).
 - Resume: 10 s soft start from recovery to the target; a jump during it lands at full target.
 - Heart-rate step: release (no watts to hold).
+- Next step early (Settings › Trainer, Off / 2–6 s, default Off): a trainer takes a few seconds to
+  follow a new target. The original Tacx NEO's power starts to move 4–5 s after the step and
+  reaches 95 % of the new watts at about 6 s, the same with the Karoo's own ERG as with ours (ride
+  files, 19 and 25 Nov 2026). So ERG follows the workout that many seconds ahead. Only the trainer runs early: the screen, the
+  beeps and the lap change on time, so the ride file still scores each interval as written. Never
+  past the workout's end, and never early into a heart-rate step (handed back on time).
+- `ErgController` ticks with the workout's seconds and steps (else once a second), so a new
+  target goes out as the step changes rather than up to a second later.
 
 ## Mockups, round 1
 
