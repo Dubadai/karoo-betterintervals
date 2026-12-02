@@ -36,6 +36,9 @@ BetterIntervals always looks like the Karoo's own data pages (there's no setting
   the same grey as the Karoo's page between fields.
 - **Outline**: no fill, just a thin border like the Next up box.
 
+**Centre labels and numbers** (off by default): the two tiles under the watts show their label
+(with its icons) and number in the middle instead of on the right like the Karoo's own fields.
+
 <img src="images/tiles-tonal-dark.png" width="240" alt="Tonal tiles, dark"> <img src="images/tiles-outline-dark.png" width="240" alt="Outline tiles, dark">
 
 ## Power
@@ -58,7 +61,9 @@ where that spot is:
 
 - **Top row**: **None**, **One** value or **Two** side by side, between ⚙ and ⓘ. Each is **Heart rate**,
   **Cadence**, **Target**, **Calories** or **Speed**; the right one can't repeat the left.
-  Default: heart rate.
+  Default: heart rate. **Heart rate in its zone colour** (on by default): the number sits on its
+  zone's colour from your Karoo rider profile, like the Karoo's HR field with Zone Color on; the
+  heart stays red. No zones in the profile: a plain number.
 - **Under the watts**: the small line right under the big number: **Target** (the default),
   **Heart rate**, **Cadence**, **Calories**, **Speed** or **None**. The power gauge shows the
   target in its band instead.

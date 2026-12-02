@@ -220,6 +220,26 @@ class PlanStore private constructor(context: Context) {
         _tileOutline.value = on
     }
 
+    private val _tilesCentred = MutableStateFlow(prefs.getBoolean(KEY_TILES_CENTRED, false))
+
+    /** Settings › Tiles › Centre labels and numbers: off (default) keeps the Karoo's right alignment. */
+    val tilesCentred: StateFlow<Boolean> = _tilesCentred
+
+    fun setTilesCentred(on: Boolean) {
+        prefs.edit().putBoolean(KEY_TILES_CENTRED, on).apply()
+        _tilesCentred.value = on
+    }
+
+    private val _hrZoneTop = MutableStateFlow(prefs.getBoolean(KEY_HR_ZONE_TOP, true))
+
+    /** Settings › Top row › Heart rate in its zone colour (on by default). */
+    val hrZoneTop: StateFlow<Boolean> = _hrZoneTop
+
+    fun setHrZoneTop(on: Boolean) {
+        prefs.edit().putBoolean(KEY_HR_ZONE_TOP, on).apply()
+        _hrZoneTop.value = on
+    }
+
     private val _ergOn = MutableStateFlow(prefs.getBoolean(KEY_ERG_ON, false))
 
     /** Settings › Trainer (indoors): the app sets ERG on the trainer during an indoor ride. */
@@ -445,6 +465,8 @@ class PlanStore private constructor(context: Context) {
         const val SCALE_MAX = 150
         private const val KEY_APPEARANCE = "appearance"
         private const val KEY_TILE_OUTLINE = "tile_outline"
+        private const val KEY_TILES_CENTRED = "tiles_centred"
+        private const val KEY_HR_ZONE_TOP = "hr_zone_top"
         private const val KEY_ERG_ON = "erg_on"
         private const val KEY_ERG_RECOVERY = "erg_recovery_pct"
         private const val KEY_MATCH_PM = "match_pm"

@@ -43,3 +43,4 @@ and screenshots from the Karoo 3 (`device/`). Newest work first.
 - `start-card/`: the START box starts under the gear's 64 dp tap area.
 - `one-hr-setting/`: Settings without "Heart rate or cadence"; Cadence smoothing always shown (built).
 - `scale-preview/`: the Scale workout card before the start (first interval, before → after), outlined (built).
+- `hr-zone-top/`: heart rate at the top on its zone colour, a third bigger; Lap avg and Target centred (setting) (built).

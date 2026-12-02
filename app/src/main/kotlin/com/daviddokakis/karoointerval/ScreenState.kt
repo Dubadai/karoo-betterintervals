@@ -111,6 +111,10 @@ data class ScreenState(
     val powerSmoothing: Smoothing = Smoothing.S5,
     /** Tiles setting: Outline (border only) instead of Tonal (grey fill). */
     val tileOutline: Boolean = false,
+    /** Settings › Tiles › Centre labels and numbers (the workout screen's two tiles). */
+    val tilesCentred: Boolean = false,
+    /** Settings › Top row › Heart rate in its zone colour. */
+    val hrZoneTop: Boolean = true,
     /** Target tile shows the target range instead of the single target (tap to toggle). */
     val targetShowsRange: Boolean = false,
     /** "Move cancelled" is showing (after ✕ on the countdown). */
@@ -168,6 +172,13 @@ data class ScreenState(
 
     /** 1-based heart rate zone, or null when unknown or below Z1. */
     val hrZone: Int? get() = zoneOf(heartRate)
+
+    /**
+     * The colour (@ColorRes) behind the top row's heart rate: the Karoo's colour for its zone, as its
+     * HR field with Zone Color on. Null: the setting is off, no zones or reading, or a heart-rate
+     * step (power is at the top then).
+     */
+    val topHrZoneColor: Int? get() = if (!hrZoneTop || hrStep) null else hrZone?.let { Zones.hrZoneColor(it, hrZones.size) }
 
     /** Free ride: the heart rate the HR tile shows (now, the lap's or the ride's average). */
     val shownHr: Int? get() = when (freeSecond) { FreeSecond.NOW -> heartRate; FreeSecond.LAP -> lapHrAvg; FreeSecond.RIDE -> rideAvgHr }
