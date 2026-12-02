@@ -112,6 +112,14 @@ class SettingsActivity : AppearanceActivity() {
                 render()
             },
         )
+        // Centred: the two tiles' label line and number in the middle instead of on the right
+        form.addView(
+            settingsSwitchRow(R.drawable.ic_settings_align_centre, getString(R.string.tiles_centred), store.tilesCentred.value) { on ->
+                store.setTilesCentred(on)
+                render()
+            },
+        )
+        form.addView(settingsHelp(getString(R.string.tiles_centred_help)))
         form.addView(settingsDivider())
 
 

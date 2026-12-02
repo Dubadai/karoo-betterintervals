@@ -94,6 +94,15 @@ class SpotSettingsActivity : AppearanceActivity() {
                 },
             )
         }
+        // Heart rate at the top: its number on its zone's colour (the Karoo's HR field, Zone Color on)
+        if (left == TopRow.HEART_RATE || right == TopRow.HEART_RATE) {
+            form.addView(
+                settingsSwitchRow(R.drawable.ic_settings_heart, getString(R.string.hr_zone_top), store.hrZoneTop.value) { on ->
+                    store.setHrZoneTop(on); render()
+                },
+            )
+            form.addView(settingsHelp(getString(if (store.hrZones.isEmpty()) R.string.hr_zone_top_no_zones else R.string.hr_zone_top_help)))
+        }
     }
 
     /** The target (default), heart rate, cadence, calories, speed or nothing. */
@@ -170,4 +179,5 @@ fun PlanStore.exampleState(): ScreenState = ExampleScreen.state(
 ).copy(
     topRowRight = topRowRight.value, topRowNone = topRowNone.value, leftItems = leftItems.value, rightItems = rightItems.value, underWatts = underWatts.value,
     zonePalette = zonePalette.value, calories = 412, speedMs = 8.7, lapNp = 268, rideAvgPower = 236,
+    tilesCentred = tilesCentred.value, hrZoneTop = hrZoneTop.value, hrZones = hrZones,
 )

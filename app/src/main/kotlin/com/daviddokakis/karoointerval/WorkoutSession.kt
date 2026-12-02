@@ -316,6 +316,8 @@ class WorkoutSession(
         scope.launch { store.appearance.collect { a -> _state.update { it.copy(appearance = a) } } }
         scope.launch { store.powerSmoothing.collect { p -> _state.update { it.copy(powerSmoothing = p) } } }
         scope.launch { store.tileOutline.collect { on -> _state.update { it.copy(tileOutline = on) } } }
+        scope.launch { store.tilesCentred.collect { on -> _state.update { it.copy(tilesCentred = on) } } }
+        scope.launch { store.hrZoneTop.collect { on -> _state.update { it.copy(hrZoneTop = on) } } }
         scope.launch { store.topRow.collect { r -> _state.update { it.copy(topRow = r) } } }
         scope.launch { store.topRowRight.collect { r -> _state.update { it.copy(topRowRight = r) } } }
         scope.launch { store.zonePalette.collect { z -> _state.update { it.copy(zonePalette = z) } } }

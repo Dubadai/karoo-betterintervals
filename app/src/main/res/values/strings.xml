@@ -66,6 +66,11 @@
     <string name="tiles_tonal">Tonal</string>
     <string name="tiles_outline">Outline</string>
     <string name="tiles_help">How Lap avg, Target and Heart rate sit on the workout screen: a grey fill, or a thin border like Next up.</string>
+    <string name="tiles_centred">Centre labels and numbers</string>
+    <string name="tiles_centred_help">The two tiles under the watts show their label and number in the middle. Off: on the right, like the Karoo\'s own fields.</string>
+    <string name="hr_zone_top">Heart rate in its zone colour</string>
+    <string name="hr_zone_top_help">The number sits on its heart rate zone\'s colour, like the Karoo\'s HR field with Zone Color on. Zones from your Karoo rider profile.</string>
+    <string name="hr_zone_top_no_zones">No heart rate zones from your Karoo rider profile yet, so the number stays plain.</string>
     <string name="power_smoothing">Power</string>
     <!-- Indoor ERG (docs/design/indoor-erg) -->
     <string name="erg_heading">Trainer (indoors)</string>
