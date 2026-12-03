@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.math.abs
 import timber.log.Timber
 
 /**
@@ -143,6 +144,8 @@ class ErgController(
             System.currentTimeMillis() / 1000,
         )
         val send = if (cmd is ErgCommand.Target) ErgCommand.Target(matched(cmd.watts, st, m)) else cmd
+        // A step change due soon (the plan QUIET_S further ahead than ERG is): keep the link free for it
+        if (cmd is ErgCommand.Target && stepSoon(st)) trainer.quietFor(QUIET_HOLD_MS)
         if (pacer.due(send, System.currentTimeMillis())) {
             when (send) {
                 is ErgCommand.Target -> trainer.setTarget(send.watts)
@@ -166,6 +169,19 @@ class ErgController(
      * "ERG HOLDING plan=198 sent=204 trainer=203 karoo=199(28436-11-5) link=READY step=2 rec":
      * what the workout asks, what went to the trainer, what the trainer and the Karoo read.
      */
+    /**
+     * Whether the workout's target changes (by 10 W or 10 %) within [QUIET_S] after where ERG is now
+     * (Next step early included): then the trainer link sends no repeats or small corrections first.
+     */
+    private fun stepSoon(st: ScreenState): Boolean {
+        val plan = st.plan ?: return false
+        if (st.paused || st.workoutPaused || st.notStarted || st.finished) return false
+        val lead = store.ergLeadSec.value
+        val now = ErgPlanner.targetAhead(plan, st.stepIndex, st.elapsedInStepSec, lead) ?: return false
+        val later = ErgPlanner.targetAhead(plan, st.stepIndex, st.elapsedInStepSec, lead + QUIET_S) ?: return false
+        return abs(later - now) >= maxOf(10, now / 10)
+    }
+
     private fun logTick(st: ScreenState, cmd: ErgCommand, send: ErgCommand, status: ErgStatus) {
         val now = System.currentTimeMillis()
         val plan = (cmd as? ErgCommand.Target)?.watts?.toString() ?: "release"
@@ -181,6 +197,7 @@ class ErgController(
             if (st.finished) append(" finished")
             if (st.ergOffThisRide) append(" offThisRide")
             if (store.ergLeadSec.value > 0) append(" lead=${store.ergLeadSec.value}s")
+            if (cmd is ErgCommand.Target && stepSoon(st)) append(" quiet")
             if (store.matchPm.value) append(if (pmIsTrainer) " matchPm=trainerIsPm" else " matchPm=" + "%.3f".format(java.util.Locale.US, matcher?.ratioFor(PmMatcher.bandOf((cmd as? ErgCommand.Target)?.watts ?: 0)) ?: 1.0))
         }
         Timber.i(
@@ -264,6 +281,10 @@ class ErgController(
     }
 
     companion object {
+        /** Seconds before a step change (after Next step early) to keep the ANT+ link free: a request in flight takes 3–8 s. */
+        internal const val QUIET_S = 10
+        private const val QUIET_HOLD_MS = 2_000L
+
         private const val FRESH_MS = 3_000L
         private const val RADIO_ID = "erg"
         private const val LOG_EVERY_MS = 5_000L
