@@ -177,30 +177,43 @@ class TrainerSensor(
  * count when it keeps one (FE-C trainers do), else speed × time. No step for the first reading,
  * after a gap or when the count goes back (the trainer or the connection restarted), so a dropout
  * never adds a jump.
+ *
+ * The count moves in jumps, not every reading (the original Tacx NEO's about every 10 s, ~100 m at
+ * 35 km/h), so a jump is judged against the time since the count last moved, not since the last
+ * reading: judged per reading, most were taken for glitches and a 45 min ride came out 3.6 km.
  */
 class DistanceSteps {
+    /** The trainer's count when it last moved, and when that was. */
     private var lastM: Long? = null
+    private var movedAtMs: Long? = null
     private var lastAtMs: Long? = null
 
     /** Metres since the previous reading. */
     fun next(distanceM: Long?, speedMps: Double?, nowMs: Long): Double {
-        val prevM = lastM
         val prevAtMs = lastAtMs
-        lastM = distanceM
         lastAtMs = nowMs
-        if (prevAtMs == null) return 0.0
-        val sec = (nowMs - prevAtMs) / 1000.0
-        if (sec <= 0 || sec > MAX_GAP_S) return 0.0
-        if (distanceM != null) {
-            if (prevM == null) return 0.0
-            val metres = (distanceM - prevM).toDouble()
-            return if (metres in 0.0..MAX_MPS * sec) metres else 0.0
+        val sec = if (prevAtMs == null) 0.0 else (nowMs - prevAtMs) / 1000.0
+        if (prevAtMs == null || sec <= 0 || sec > MAX_GAP_S) {
+            // First reading, or after a gap: start again from here
+            lastM = distanceM; movedAtMs = nowMs
+            return 0.0
         }
-        return (speedMps ?: 0.0).coerceIn(0.0, MAX_MPS) * sec
+        if (distanceM == null) {
+            lastM = null
+            return (speedMps ?: 0.0).coerceIn(0.0, MAX_MPS) * sec
+        }
+        val prevM = lastM
+        if (prevM == null) { lastM = distanceM; movedAtMs = nowMs; return 0.0 }
+        if (distanceM == prevM) return 0.0
+        val since = (nowMs - (movedAtMs ?: prevAtMs)) / 1000.0
+        val metres = (distanceM - prevM).toDouble()
+        lastM = distanceM; movedAtMs = nowMs
+        return if (metres > 0 && metres <= MAX_MPS * since) metres else 0.0
     }
 
     fun reset() {
         lastM = null
+        movedAtMs = null
         lastAtMs = null
     }
 

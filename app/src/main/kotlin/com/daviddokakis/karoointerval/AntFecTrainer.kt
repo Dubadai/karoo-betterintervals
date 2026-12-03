@@ -10,6 +10,7 @@ import com.dsi.ant.plugins.antplus.pcc.defines.RequestStatus
 import com.dsi.ant.plugins.antplus.pccbase.PccReleaseHandle
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
 import timber.log.Timber
 import java.math.BigDecimal
 
@@ -79,6 +80,9 @@ class AntFecTrainer(context: Context) : TrainerLink {
     private var busySinceMs = 0L
     /** The plugin needs a moment after each answer before it takes the next request. */
     private var nextOkAtMs = 0L
+
+    /** Until then, no repeats or small corrections: a step change is about to go out. */
+    private var quietUntilMs = 0L
     private var retryMs = RETRY_MIN_MS
     private var cadence: Int? = null
     private var speedMps: Double? = null
@@ -104,6 +108,10 @@ class AntFecTrainer(context: Context) : TrainerLink {
             controlled = true
             flush()
         }
+    }
+
+    override fun quietFor(ms: Long) {
+        h.post { quietUntilMs = System.currentTimeMillis() + ms }
     }
 
     override fun release() {
@@ -242,7 +250,11 @@ class AntFecTrainer(context: Context) : TrainerLink {
         val now = System.currentTimeMillis()
         if (busySinceMs != 0L && now - busySinceMs < BUSY_MS) return // its answer sends the newest
         // FE-C targets stay until changed and nobody else drives the trainer: no keep-alive needed.
-        if (w == sent && now - sentAtMs < RESEND_MS) return
+        // A watt or two (Match PM's corrections, a slow ramp) waits for the next repeat, and nothing
+        // but a real change goes out in the quiet seconds before a step: the plugin takes 3–8 s to
+        // confirm each request and can hold only one, so a step change must find it free.
+        val minor = sent?.let { abs(w - it) < SMALL_W } ?: false
+        if ((w == sent || minor) && (now < quietUntilMs || now - sentAtMs < RESEND_MS)) return
         if (now < nextOkAtMs) { h.removeCallbacks(flushLater); h.postDelayed(flushLater, nextOkAtMs - now); return }
         busySinceMs = now
         val ok = runCatching {
@@ -333,8 +345,10 @@ class AntFecTrainer(context: Context) : TrainerLink {
         private const val BUSY_MS = 5_000L
         /** Between plugin requests: at 4 Hz the trainer acknowledges and confirms in about a second. */
         private const val GAP_MS = 1_000L
-        /** The same target again only after this long (in case the trainer missed it). */
-        private const val RESEND_MS = 10_000L
+        /** The same target again (or a small correction) only after this long, in case the trainer missed it. */
+        private const val RESEND_MS = 30_000L
+        /** Changes smaller than this wait for the next repeat. */
+        private const val SMALL_W = 3
         private const val RETRY_MIN_MS = 3_000L
         private const val RETRY_MAX_MS = 30_000L
     }

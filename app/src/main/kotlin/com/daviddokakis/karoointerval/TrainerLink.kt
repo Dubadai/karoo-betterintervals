@@ -22,6 +22,11 @@ interface TrainerLink {
     fun setTarget(watts: Int)
     /** Lets the trainer go (rides like a flat road) but stays connected. */
     fun release()
+    /**
+     * A step change is coming: for [ms], send no repeats and no small corrections, so the new
+     * target goes out the moment it's due (ANT+: one request at a time, each confirmed in 3–8 s).
+     */
+    fun quietFor(ms: Long) {}
     /** Hands back and disconnects. */
     fun stop()
 }
