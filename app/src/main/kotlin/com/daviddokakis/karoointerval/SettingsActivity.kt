@@ -241,6 +241,15 @@ class SettingsActivity : AppearanceActivity() {
                     render()
                 },
             )
+            // Next step early: the trainer gets each step's watts this long before the step
+            form.addView(settingsSubLabel(getString(R.string.erg_lead)))
+            form.addView(settingsIntro(getString(R.string.erg_lead_help)))
+            form.addView(
+                settingsSegmented(LEAD_CHOICES.map { (if (it == 0) getString(R.string.off) else getString(R.string.erg_lead_sec, it)) to it }, store.ergLeadSec.value) { sec ->
+                    store.setErgLeadSec(sec)
+                    render()
+                },
+            )
             // Match PM (docs/design/indoor-erg/powermatch)
             val match = store.matchPm.value
             form.addView(
@@ -323,6 +332,8 @@ class SettingsActivity : AppearanceActivity() {
     companion object {
         internal val BLUETOOTH_PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         internal val RECOVERY_CHOICES = listOf(40, 50, 60)
+        /** Next step early, seconds: the original Tacx NEO takes about 6 to reach a step's watts, faster trainers less. */
+        internal val LEAD_CHOICES = listOf(0, 2, 3, 4, 5, 6)
     }
 
     private fun topName(t: TopRow) = getString(

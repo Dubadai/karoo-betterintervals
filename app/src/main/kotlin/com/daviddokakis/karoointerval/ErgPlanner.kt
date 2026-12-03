@@ -22,12 +22,19 @@ data class ErgInputs(
     val recoveryPct: Int = ErgPlanner.RECOVERY_PCT,
     /** A workout finished earlier in this ride: the trainer stays free until the next one starts. */
     val afterFinish: Boolean = false,
+    /** Settings › Trainer › Next step early: seconds (0 off). */
+    val leadSec: Int = 0,
 )
 
 /**
  * Turns the workout's state into one trainer command a second. Holds only the soft-start memory:
  * after a pause the target climbs from the recovery watts to the interval's over [SOFT_START_SEC].
  * Big steps inside the workout go out at once (the trainer ramps its brake itself).
+ *
+ * Next step early ([ErgInputs.leadSec]): a trainer takes a few seconds to change its brake, so ERG
+ * follows the workout that many seconds ahead and the watts have changed by the time the step does.
+ * Only the trainer runs early: the screen, the beeps and the lap change on time, so the ride file
+ * scores each interval as written.
  */
 class ErgPlanner {
     private var resting = false
@@ -61,7 +68,8 @@ class ErgPlanner {
         }
         // A heart-rate step has no watts to hold: the rider rides it by feel.
         if (s.hrStep) { resting = false; soft = null; return ErgCommand.Release }
-        val target = (s.target ?: return ErgCommand.Release).coerceIn(0, cap)
+        val target = ((if (input.leadSec > 0) targetAhead(plan, s.stepIndex, s.elapsedInStepSec, input.leadSec) else null)
+            ?: s.target ?: return ErgCommand.Release).coerceIn(0, cap)
 
         if (resting) { resting = false; soft = SoftStart(recovery, nowSec, s.stepIndex) }
         val ss = soft
@@ -92,6 +100,27 @@ class ErgPlanner {
 
         fun recoveryWatts(ftp: Int?, pct: Int = RECOVERY_PCT): Int =
             if (ftp != null && ftp > 0) maxOf(RECOVERY_MIN, ftp * pct / 100) else RECOVERY_NO_FTP
+
+        /** Settings › Trainer › Next step early: off by default, so nothing changes until a rider picks it. */
+        const val LEAD_SEC = 0
+
+        /**
+         * The workout's target [leadSec] after [elapsedSec] into step [stepIndex]: into the next steps
+         * when the current one ends sooner. Never past the workout's end, and never into a heart-rate
+         * step (no watts to hold: the trainer stays on this step's until it's handed back on time).
+         */
+        fun targetAhead(plan: WorkoutPlan, stepIndex: Int, elapsedSec: Int, leadSec: Int): Int? {
+            var i = stepIndex
+            var t = elapsedSec + leadSec
+            while (true) {
+                val step = plan.steps.getOrNull(i) ?: return null
+                if (t < step.durationSec) return step.targetAt(t)
+                val next = plan.steps.getOrNull(i + 1)
+                if (next == null || next.hr) return step.targetAt(step.durationSec)
+                t -= step.durationSec
+                i++
+            }
+        }
     }
 }
 

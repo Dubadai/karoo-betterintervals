@@ -17,10 +17,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 
 /**
@@ -86,7 +87,10 @@ class ErgController(
         scope.launch {
             while (isActive) {
                 tick()
-                delay(1_000)
+                // Again with the workout's next second or step, so a new target goes out as the
+                // step changes, not up to a second later (a lap's first seconds); else in a second.
+                val clock = workout.state.value.ergClock()
+                withTimeoutOrNull(1_000) { workout.state.first { it.ergClock() != clock } }
             }
         }
     }
@@ -135,7 +139,7 @@ class ErgController(
         trainer.start(m)
         // Turned off on the screen: hand the trainer back, stay connected for the way back on.
         val cmd = planner.next(
-            ErgInputs(indoor.value, !st.ergOffThisRide, recording.value, st, store.ergRecoveryPct.value, afterFinish),
+            ErgInputs(indoor.value, !st.ergOffThisRide, recording.value, st, store.ergRecoveryPct.value, afterFinish, store.ergLeadSec.value),
             System.currentTimeMillis() / 1000,
         )
         val send = if (cmd is ErgCommand.Target) ErgCommand.Target(matched(cmd.watts, st, m)) else cmd
@@ -176,6 +180,7 @@ class ErgController(
             if (st.workoutPaused) append(" workoutPaused")
             if (st.finished) append(" finished")
             if (st.ergOffThisRide) append(" offThisRide")
+            if (store.ergLeadSec.value > 0) append(" lead=${store.ergLeadSec.value}s")
             if (store.matchPm.value) append(if (pmIsTrainer) " matchPm=trainerIsPm" else " matchPm=" + "%.3f".format(java.util.Locale.US, matcher?.ratioFor(PmMatcher.bandOf((cmd as? ErgCommand.Target)?.watts ?: 0)) ?: 1.0))
         }
         Timber.i(
@@ -331,3 +336,6 @@ class ErgController(
         private fun antNumberOf(d: SavedDevices.SavedDevice): Int? = d.id.substringBefore('-').toIntOrNull()
     }
 }
+
+/** What moves ERG's target: the step, the second into it, and pausing or starting. */
+private fun ScreenState.ergClock() = listOf(stepIndex, elapsedInStepSec, paused, workoutPaused, notStarted, finished)
