@@ -68,6 +68,14 @@ class ErgPlanner {
         }
         // A heart-rate step has no watts to hold: the rider rides it by feel.
         if (s.hrStep) { resting = false; soft = null; return ErgCommand.Release }
+        // Freeride (a sprint): handed back, a flat road on FE-C trainers, ridden on the gears. With
+        // Next step early the trainer goes free that much before the step, so the flat road is there
+        // when the sprint starts (ERG on the original NEO takes ~6 s to let go); ERG comes back as
+        // the step ends, never early, or the lead would take its last seconds.
+        if (s.freeStep || (input.leadSec > 0 && freeWithin(plan, s.stepIndex, s.elapsedInStepSec, input.leadSec))) {
+            resting = false; soft = null
+            return ErgCommand.Release
+        }
         val target = ((if (input.leadSec > 0) targetAhead(plan, s.stepIndex, s.elapsedInStepSec, input.leadSec) else null)
             ?: s.target ?: return ErgCommand.Release).coerceIn(0, cap)
 
@@ -109,6 +117,23 @@ class ErgPlanner {
          * when the current one ends sooner. Never past the workout's end, and never into a heart-rate
          * step (no watts to hold: the trainer stays on this step's until it's handed back on time).
          */
+        /**
+         * A freeride step starts within [leadSec] of now (counted like the lead: 5 s left with a 5 s
+         * lead is in). Steps shorter than the lead don't hide one: a 5 s sprint still gets its road.
+         */
+        fun freeWithin(plan: WorkoutPlan, stepIndex: Int, elapsedSec: Int, leadSec: Int): Boolean {
+            var until = (plan.steps.getOrNull(stepIndex)?.durationSec ?: return false) - elapsedSec
+            var i = stepIndex + 1
+            while (until <= leadSec) {
+                val step = plan.steps.getOrNull(i) ?: return false
+                if (step.free) return true
+                if (step.hr) return false
+                until += step.durationSec
+                i++
+            }
+            return false
+        }
+
         fun targetAhead(plan: WorkoutPlan, stepIndex: Int, elapsedSec: Int, leadSec: Int): Int? {
             var i = stepIndex
             var t = elapsedSec + leadSec
