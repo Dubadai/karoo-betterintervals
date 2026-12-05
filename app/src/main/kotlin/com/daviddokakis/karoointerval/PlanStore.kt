@@ -230,6 +230,19 @@ class PlanStore private constructor(context: Context) {
         _ergOn.value = on
     }
 
+    private val _ergConnection = MutableStateFlow(ErgConnection.decode(prefs.getString(KEY_ERG_CONNECTION, null)))
+
+    /**
+     * Settings › Trainer › Connection: Bluetooth (the default: the trainer the Karoo uses, reached
+     * on its Bluetooth side) or ANT+ (the app connects to the trainer itself, see [AntFecTrainer]).
+     */
+    val ergConnection: StateFlow<ErgConnection> = _ergConnection
+
+    fun setErgConnection(c: ErgConnection) {
+        prefs.edit().putString(KEY_ERG_CONNECTION, c.name).apply()
+        _ergConnection.value = c
+    }
+
     private val _matchPm = MutableStateFlow(prefs.getBoolean(KEY_MATCH_PM, false))
 
     /** Settings › Trainer › Match PM: ERG makes the bike's power meter show the target. */
@@ -263,6 +276,26 @@ class PlanStore private constructor(context: Context) {
     fun setErgRecoveryPct(pct: Int) {
         prefs.edit().putInt(KEY_ERG_RECOVERY, pct).apply()
         _ergRecoveryPct.value = pct
+    }
+
+    private val _ergLeadSec = MutableStateFlow(prefs.getInt(KEY_ERG_LEAD, ErgPlanner.LEAD_SEC))
+
+    /** Settings › Trainer › Next step early: seconds the trainer gets each step's watts before the step (0 off). */
+    val ergLeadSec: StateFlow<Int> = _ergLeadSec
+
+    fun setErgLeadSec(sec: Int) {
+        prefs.edit().putInt(KEY_ERG_LEAD, sec).apply()
+        _ergLeadSec.value = sec
+    }
+
+    private val _freeResistPct = MutableStateFlow(prefs.getInt(KEY_FREE_RESIST, 0))
+
+    /** Settings › Trainer › Freeride steps: 0 a flat road (default), else Resistance at this % of the brake. */
+    val freeResistPct: StateFlow<Int> = _freeResistPct
+
+    fun setFreeResistPct(pct: Int) {
+        prefs.edit().putInt(KEY_FREE_RESIST, pct).apply()
+        _freeResistPct.value = pct
     }
 
     private val _appearance = MutableStateFlow(
@@ -447,7 +480,10 @@ class PlanStore private constructor(context: Context) {
         private const val KEY_TILE_OUTLINE = "tile_outline"
         private const val KEY_ERG_ON = "erg_on"
         private const val KEY_ERG_RECOVERY = "erg_recovery_pct"
+        private const val KEY_ERG_LEAD = "erg_lead_sec"
+        private const val KEY_FREE_RESIST = "erg_free_resist_pct"
         private const val KEY_MATCH_PM = "match_pm"
+        private const val KEY_ERG_CONNECTION = "erg_connection"
         private const val KEY_PM_BANDS = "match_pm_bands"
         private const val KEY_PM_LAST = "match_pm_last"
         private const val KEY_POWER_SMOOTHING = "power_smoothing"

@@ -25,6 +25,22 @@ class IntervalsIcuTest {
         assertFalse(step.hr)
     }
 
+    @Test fun `a freeride step, or one with no target, is free with no watts to hold`() {
+        val plan = IntervalsIcu.parseEvent(
+            event("""[{"duration": 120, "power": {"value": 50, "units": "%ftp"}, "_power": {"value": 140}},
+                      {"duration": 12, "freeride": true, "text": "Sprint"},
+                      {"duration": 10, "cadence": {"value": 90, "units": "rpm"}},
+                      {"duration": 120, "power": {"value": 50, "units": "%ftp"}, "_power": {"value": 140}}]"""),
+        )!!
+        assertEquals(listOf(false, true, true, false), plan.steps.map { it.free })
+        assertEquals(0, plan.steps[1].startWatts)
+        assertEquals(140, plan.maxWatts) // a sprint doesn't set the cap
+        val st = ScreenState(plan = plan, stepIndex = 1, elapsedInStepSec = 3, notStarted = false)
+        assertTrue(st.freeStep)
+        assertNull(st.target)
+        assertNull(st.targetRange)
+    }
+
     @Test fun `power step without resolved values converts percent of FTP`() {
         val step = IntervalsIcu.parseEvent(event("""[{"duration": 60, "power": {"value": 50, "units": "%ftp"}}]"""))!!.steps.single()
         assertEquals(140, step.startWatts)

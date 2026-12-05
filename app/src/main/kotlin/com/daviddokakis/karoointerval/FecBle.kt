@@ -22,6 +22,7 @@ object FecBle {
     private const val ACK_DATA = 0x4F
     private const val CHANNEL = 0x05
     const val PAGE_TRAINER_DATA = 0x19
+    const val PAGE_BASIC_RESISTANCE = 0x30
     const val PAGE_TARGET_POWER = 0x31
     const val PAGE_TRACK_RESISTANCE = 0x33
 
@@ -32,6 +33,10 @@ object FecBle {
         val sum = bytes.fold(0) { acc, b -> acc xor b }
         return (bytes + sum).map { it.toByte() }.toByteArray()
     }
+
+    /** Page 48: a fixed brake at [pct] % of the trainer's range, in the page's 0.5 % units. */
+    fun basicResistance(pct: Int): ByteArray =
+        frame(intArrayOf(PAGE_BASIC_RESISTANCE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, pct.coerceIn(0, 100) * 2))
 
     /** Page 49: ERG at [watts], in the page's 0.25 W units. */
     fun targetPower(watts: Int): ByteArray {
