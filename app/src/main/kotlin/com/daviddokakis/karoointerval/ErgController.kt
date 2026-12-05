@@ -13,6 +13,7 @@ import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.StreamState
 import io.hammerhead.karooext.models.RideState
 import io.hammerhead.karooext.models.SavedDevices
+import io.hammerhead.karooext.models.UserProfile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,6 +78,15 @@ class ErgController(
         scope.launch { karoo.consumerFlow<RideState>().collect { onRecording(it !is RideState.Idle) } }
         scope.launch { karoo.consumerFlow<SavedDevices>().collect { devices = it; pickTrainer() } }
         scope.launch { store.ergConnection.collect { pickTrainer() } }
+        // The rider's weight (Karoo › Settings › Rider weight, or synced from TrainingPeaks / Strava /
+        // intervals.icu in the Hammerhead Dashboard) for the trainer's road feel outside ERG
+        scope.launch {
+            var last: Float? = null
+            karoo.consumerFlow<UserProfile>().collect { p ->
+                if (p.weight != last) { last = p.weight; Timber.i("Rider weight from the Karoo profile: %.1f kg", p.weight) }
+                antFec.riderWeight(p.weight)
+            }
+        }
         scope.launch {
             karoo.streamDataFlow(DataType.Type.POWER).collect { s ->
                 val p = (s as? StreamState.Streaming)?.dataPoint ?: return@collect

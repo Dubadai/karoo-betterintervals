@@ -27,6 +27,11 @@ interface TrainerLink {
      * target goes out the moment it's due (ANT+: one request at a time, each confirmed in 3–8 s).
      */
     fun quietFor(ms: Long) {}
+    /**
+     * The rider's weight from the Karoo profile, for the trainer's road feel when it isn't in ERG
+     * (FE-C page 55: mass for the flat road's acceleration and climbing). Bluetooth: not sent yet.
+     */
+    fun riderWeight(kg: Float) {}
     /** Hands back and disconnects. */
     fun stop()
 }

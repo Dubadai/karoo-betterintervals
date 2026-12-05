@@ -87,6 +87,9 @@ class AntFecTrainer(context: Context) : TrainerLink {
     private var cadence: Int? = null
     private var speedMps: Double? = null
     private var distanceM: Long? = null
+    /** The rider's weight to tell the trainer, and what it has (null: not yet on this connection). */
+    private var weightKg: BigDecimal? = null
+    private var weightSent: BigDecimal? = null
     private val reopen = Runnable { if (number != null && pcc == null) open() }
     private val flushLater = Runnable { flush() }
 
@@ -107,6 +110,15 @@ class AntFecTrainer(context: Context) : TrainerLink {
             pending = watts
             controlled = true
             flush()
+        }
+    }
+
+    override fun riderWeight(kg: Float) {
+        h.post {
+            val w = kg.takeIf { it in WEIGHT_KG }?.toBigDecimal()?.setScale(1, java.math.RoundingMode.HALF_UP)
+            if (w == weightKg) return@post
+            weightKg = w
+            if (w != null) userConfig(CONFIG_TRIES)
         }
     }
 
@@ -203,6 +215,8 @@ class AntFecTrainer(context: Context) : TrainerLink {
         }
         pcc = result
         Timber.i("ERG: connected to ANT+ trainer %d (%s)", result.antDeviceNumber, result.deviceName)
+        weightSent = null
+        h.postDelayed({ userConfig(CONFIG_TRIES) }, GAP_MS)
         val gen = generation
         result.trainerMethods.subscribeRawTrainerDataEvent { _, _, _, cad, power, _ ->
             h.post { if (gen == generation) onTrainerData(power, cad) }
@@ -302,6 +316,37 @@ class AntFecTrainer(context: Context) : TrainerLink {
         if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ flatRoad(tries - 1) }, 500) }
     }
 
+    /**
+     * Page 55: the rider's weight, so the flat road (and any slope) accelerates the right mass.
+     * Bike weight, wheel and gear stay unset: the trainer keeps its own. Queued like the rest.
+     */
+    private fun userConfig(tries: Int) {
+        val p = pcc ?: return
+        val kg = weightKg ?: return
+        if (kg == weightSent) return
+        val now = System.currentTimeMillis()
+        val wait = maxOf(nextOkAtMs - now, if (busySinceMs != 0L && now - busySinceMs < BUSY_MS) 500L else 0L)
+        if (wait > 0) { h.postDelayed({ userConfig(tries) }, wait); return }
+        busySinceMs = now
+        val config = AntPlusFitnessEquipmentPcc.UserConfiguration().apply { userWeight = kg }
+        val ok = runCatching {
+            p.requestSetUserConfiguration(config) { status ->
+                h.post {
+                    busySinceMs = 0L
+                    nextOkAtMs = System.currentTimeMillis() + GAP_MS
+                    when {
+                        status == RequestStatus.SUCCESS -> { weightSent = kg; Timber.i("ERG: rider weight %s kg sent to the trainer (ANT+)", kg) }
+                        tries > 1 -> userConfig(tries - 1)
+                        else -> Timber.w("ERG: rider weight answered %s", status)
+                    }
+                    // A target that waited for this goes now.
+                    if (controlled && pending != null && pending != sent) flush()
+                }
+            }
+        }.onFailure { Timber.w(it, "ERG: rider weight") }.getOrDefault(false)
+        if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ userConfig(tries - 1) }, 500) }
+    }
+
     private fun lost(why: String) {
         Timber.w("ERG: %s", why)
         problem = why
@@ -342,6 +387,9 @@ class AntFecTrainer(context: Context) : TrainerLink {
         /** Rolling resistance for the flat road: 0.004, a road bike on asphalt. */
         private val ROLLING = BigDecimal("0.004")
         private const val FLAT_TRIES = 3
+        private const val CONFIG_TRIES = 3
+        /** A weight the trainer can take and a profile would hold (FE-C allows 0–655 kg). */
+        private val WEIGHT_KG = 20f..250f
         private const val BUSY_MS = 5_000L
         /** Between plugin requests: at 4 Hz the trainer acknowledges and confirms in about a second. */
         private const val GAP_MS = 1_000L
