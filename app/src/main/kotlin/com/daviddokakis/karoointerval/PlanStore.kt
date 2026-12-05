@@ -265,6 +265,16 @@ class PlanStore private constructor(context: Context) {
         _ergRecoveryPct.value = pct
     }
 
+    private val _ergLeadSec = MutableStateFlow(prefs.getInt(KEY_ERG_LEAD, ErgPlanner.LEAD_SEC))
+
+    /** Settings › Trainer › Next step early: seconds the trainer gets each step's watts before the step (0 off). */
+    val ergLeadSec: StateFlow<Int> = _ergLeadSec
+
+    fun setErgLeadSec(sec: Int) {
+        prefs.edit().putInt(KEY_ERG_LEAD, sec).apply()
+        _ergLeadSec.value = sec
+    }
+
     private val _appearance = MutableStateFlow(
         Appearance.entries.firstOrNull { it.name == prefs.getString(KEY_APPEARANCE, null) } ?: Appearance.AUTO,
     )
@@ -447,6 +457,7 @@ class PlanStore private constructor(context: Context) {
         private const val KEY_TILE_OUTLINE = "tile_outline"
         private const val KEY_ERG_ON = "erg_on"
         private const val KEY_ERG_RECOVERY = "erg_recovery_pct"
+        private const val KEY_ERG_LEAD = "erg_lead_sec"
         private const val KEY_MATCH_PM = "match_pm"
         private const val KEY_PM_BANDS = "match_pm_bands"
         private const val KEY_PM_LAST = "match_pm_last"

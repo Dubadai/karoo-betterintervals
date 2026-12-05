@@ -14,6 +14,8 @@ import kotlin.math.roundToInt
  * [pctUnit]: a heart-rate step written as a percentage, "%hr" (of max HR, "85% HR") or "%lthr"
  * ("95% LTHR"), with the written numbers: [pctLow]..[pctHigh] for a range or a ramp, else both
  * the same. Shown as written when the Target tile is tapped to %.
+ * [free]: a freeride step (intervals.icu "freeride", ERG off): no target. Indoors the trainer rides
+ * a flat road for it and the rider sprints on the gears; the "watts" fields are 0.
  */
 data class PlanStep(
     val durationSec: Int,
@@ -27,6 +29,7 @@ data class PlanStep(
     val pctUnit: String? = null,
     val pctLow: Int? = null,
     val pctHigh: Int? = null,
+    val free: Boolean = false,
 ) {
     val avgWatts: Int get() = (startWatts + endWatts) / 2
     val isRamp: Boolean get() = ramp && startWatts != endWatts
@@ -83,7 +86,7 @@ data class WorkoutPlan(
 ) {
     val totalSec: Int = steps.sumOf { it.durationSec }
     fun startSecOf(index: Int): Int = steps.take(index).sumOf { it.durationSec }
-    val maxWatts: Int = steps.filter { !it.hr }.maxOfOrNull { maxOf(it.startWatts, it.endWatts) } ?: 0
+    val maxWatts: Int = steps.filter { !it.hr && !it.free }.maxOfOrNull { maxOf(it.startWatts, it.endWatts) } ?: 0
 
     /** Every step has a heart-rate target (no power targets at all). */
     val hrOnly: Boolean get() = steps.isNotEmpty() && steps.all { it.hr }
