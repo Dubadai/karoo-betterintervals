@@ -7,6 +7,8 @@ sealed interface ErgCommand {
     data class Target(val watts: Int) : ErgCommand
     /** Hand the trainer back (FTMS reset): the rider pedals freely, the Karoo can take over. */
     data object Release : ErgCommand
+    /** A freeride step in Resistance mode: the trainer holds [pct] % of its brake (FE-C page 48), ERG off. */
+    data class Resist(val pct: Int) : ErgCommand
 }
 
 /** Everything that decides the trainer target besides the workout itself. */
@@ -24,6 +26,8 @@ data class ErgInputs(
     val afterFinish: Boolean = false,
     /** Settings › Trainer › Next step early: seconds (0 off). */
     val leadSec: Int = 0,
+    /** Settings › Trainer › Freeride steps: 0 a flat road, else Resistance at this % of the brake. */
+    val freeResistPct: Int = 0,
 )
 
 /**
@@ -74,7 +78,8 @@ class ErgPlanner {
         // the step ends, never early, or the lead would take its last seconds.
         if (s.freeStep || (input.leadSec > 0 && freeWithin(plan, s.stepIndex, s.elapsedInStepSec, input.leadSec))) {
             resting = false; soft = null
-            return ErgCommand.Release
+            // Resistance mode: a fixed brake, the same for every sprint, felt from the first stroke
+            return if (input.freeResistPct > 0) ErgCommand.Resist(input.freeResistPct) else ErgCommand.Release
         }
         val target = ((if (input.leadSec > 0) targetAhead(plan, s.stepIndex, s.elapsedInStepSec, input.leadSec) else null)
             ?: s.target ?: return ErgCommand.Release).coerceIn(0, cap)
@@ -152,7 +157,7 @@ class ErgPlanner {
 /**
  * When to write to the trainer. The Karoo's own trainer card sends one command per tap and never
  * repeats it (desk test 2026-11-11), so a target resent every [KEEP_ALIVE_MS] wins back within
- * that time. A change goes out at once; a release is sent once.
+ * that time. A change goes out at once; a release (or a resistance level) is sent once.
  */
 class ErgSendPacer {
     private var last: ErgCommand? = null
@@ -163,6 +168,7 @@ class ErgSendPacer {
         val send = when {
             prev == null -> true
             cmd is ErgCommand.Release -> prev !is ErgCommand.Release
+            cmd is ErgCommand.Resist -> prev != cmd
             prev != cmd -> nowMs - lastAtMs >= MIN_GAP_MS
             else -> nowMs - lastAtMs >= KEEP_ALIVE_MS
         }

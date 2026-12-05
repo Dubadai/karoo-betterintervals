@@ -74,6 +74,8 @@ class AntFecTrainer(context: Context) : TrainerLink {
     private var sent: Int? = null
     private var sentAtMs = 0L
     private var controlled = false
+    /** Holding a Resistance level (a freeride step): released like ERG. */
+    private var resisting = false
     /** A plugin request is out (the plugin takes one at a time); since when, in case it never answers. */
     private var busySinceMs = 0L
     /** The plugin needs a moment after each answer before it takes the next request. */
@@ -106,6 +108,7 @@ class AntFecTrainer(context: Context) : TrainerLink {
             if (ergNumber == null) return@post
             pending = watts
             controlled = true
+            resisting = false
             flush()
         }
     }
@@ -126,10 +129,21 @@ class AntFecTrainer(context: Context) : TrainerLink {
     override fun release() {
         h.post {
             pending = null
-            if (!controlled) return@post
+            if (!controlled && !resisting) return@post
             controlled = false
+            resisting = false
             Timber.i("ERG: handed the trainer back (ANT+)")
             flatRoad(FLAT_TRIES)
+        }
+    }
+
+    override fun resistance(pct: Int) {
+        h.post {
+            pending = null
+            controlled = false
+            resisting = true
+            Timber.i("ERG: resistance %d %% (ANT+)", pct)
+            basicResistance(pct.coerceIn(0, 100), FLAT_TRIES)
         }
     }
 
@@ -138,7 +152,7 @@ class AntFecTrainer(context: Context) : TrainerLink {
         h.post {
             if (ergNumber == null) return@post
             // The connection stays for the sensor: hand back now. Otherwise closing does it.
-            if (controlled && sensorNumber != null && sensorNumber == number) { controlled = false; pending = null; flatRoad(FLAT_TRIES) }
+            if ((controlled || resisting) && sensorNumber != null && sensorNumber == number) { controlled = false; resisting = false; pending = null; flatRoad(FLAT_TRIES) }
             ergNumber = null
             reconcile()
         }
@@ -312,6 +326,28 @@ class AntFecTrainer(context: Context) : TrainerLink {
         if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ flatRoad(tries - 1) }, 500) }
     }
 
+    /** Page 48: a fixed brake at [pct] % (Resistance mode), queued like the rest. */
+    private fun basicResistance(pct: Int, tries: Int) {
+        val p = pcc ?: return
+        if (controlled || !resisting) return // a new target or a hand-back came in meanwhile
+        val now = System.currentTimeMillis()
+        val wait = maxOf(nextOkAtMs - now, if (busySinceMs != 0L && now - busySinceMs < BUSY_MS) 500L else 0L)
+        if (wait > 0) { h.postDelayed({ basicResistance(pct, tries) }, wait); return }
+        busySinceMs = now
+        val ok = runCatching {
+            p.trainerMethods.requestSetBasicResistance(BigDecimal(pct)) { status ->
+                h.post {
+                    busySinceMs = 0L
+                    nextOkAtMs = System.currentTimeMillis() + GAP_MS
+                    if (status != RequestStatus.SUCCESS && tries > 1) basicResistance(pct, tries - 1)
+                    else if (status != RequestStatus.SUCCESS) Timber.w("ERG: resistance answered %s", status)
+                }
+            }
+        }.getOrDefault(false)
+        sent = null
+        if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ basicResistance(pct, tries - 1) }, 500) }
+    }
+
     /**
      * Page 55: the rider's weight, so the flat road (and any slope) accelerates the right mass.
      * Bike weight, wheel and gear stay unset: the trainer keeps its own. Queued like the rest.
@@ -355,16 +391,16 @@ class AntFecTrainer(context: Context) : TrainerLink {
         h.postDelayed(reopen, delay)
     }
 
-    /** Nobody wants this trainer any more. A flat road (if ERG held it) goes out before it closes. */
+    /** Nobody wants this trainer any more. A flat road (if ERG or Resistance held it) goes out before it closes. */
     private fun close() {
         h.removeCallbacks(reopen)
         val p = pcc
         // After the plugin's gap, or it answers busy.
         val waitMs = (nextOkAtMs - System.currentTimeMillis()).coerceIn(0L, GAP_MS)
-        if (controlled && p != null) {
+        if ((controlled || resisting) && p != null) {
             h.postDelayed({ runCatching { p.trainerMethods.requestSetTrackResistance(BigDecimal.ZERO, ROLLING) { } } }, waitMs)
         }
-        controlled = false; pending = null
+        controlled = false; resisting = false; pending = null
         dropHandle(if (p != null) waitMs + 300L else 0L)
         number = null
         setLink(ErgLink.OFF)

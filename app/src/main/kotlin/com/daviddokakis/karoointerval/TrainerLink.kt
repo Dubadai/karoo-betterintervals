@@ -22,6 +22,8 @@ interface TrainerLink {
     fun setTarget(watts: Int)
     /** Lets the trainer go (rides like a flat road) but stays connected. */
     fun release()
+    /** ERG off at a fixed brake, [pct] % of the trainer's range (FE-C page 48). Default: [release]. */
+    fun resistance(pct: Int) = release()
     /**
      * A step change is coming: for [ms], send no repeats and no small corrections, so the new
      * target goes out the moment it's due (ANT+: one request at a time, each confirmed in 3–8 s).

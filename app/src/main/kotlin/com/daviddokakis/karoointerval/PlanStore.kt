@@ -288,6 +288,16 @@ class PlanStore private constructor(context: Context) {
         _ergLeadSec.value = sec
     }
 
+    private val _freeResistPct = MutableStateFlow(prefs.getInt(KEY_FREE_RESIST, 0))
+
+    /** Settings › Trainer › Freeride steps: 0 a flat road (default), else Resistance at this % of the brake. */
+    val freeResistPct: StateFlow<Int> = _freeResistPct
+
+    fun setFreeResistPct(pct: Int) {
+        prefs.edit().putInt(KEY_FREE_RESIST, pct).apply()
+        _freeResistPct.value = pct
+    }
+
     private val _appearance = MutableStateFlow(
         Appearance.entries.firstOrNull { it.name == prefs.getString(KEY_APPEARANCE, null) } ?: Appearance.AUTO,
     )
@@ -471,6 +481,7 @@ class PlanStore private constructor(context: Context) {
         private const val KEY_ERG_ON = "erg_on"
         private const val KEY_ERG_RECOVERY = "erg_recovery_pct"
         private const val KEY_ERG_LEAD = "erg_lead_sec"
+        private const val KEY_FREE_RESIST = "erg_free_resist_pct"
         private const val KEY_MATCH_PM = "match_pm"
         private const val KEY_ERG_CONNECTION = "erg_connection"
         private const val KEY_PM_BANDS = "match_pm_bands"

@@ -209,6 +209,24 @@ class ErgPlannerTest {
         assertEquals(target(140), p.next(lead(sprint(4, 0)), 2))
     }
 
+    @Test fun `Resistance mode holds the chosen level on a freeride step, early by the lead too`() {
+        val p = ErgPlanner()
+        val res = { st: ScreenState, lead: Int -> ErgInputs(true, true, true, st, leadSec = lead, freeResistPct = 30) }
+        assertEquals(target(140), p.next(res(sprint(0, 110), 0), 0))
+        assertEquals(ErgCommand.Resist(30), p.next(res(sprint(1, 0), 0), 1))
+        assertEquals(ErgCommand.Resist(30), p.next(res(sprint(0, 115), 5), 2)) // 5 s before, with a 5 s lead
+        assertEquals(target(140), p.next(res(sprint(2, 0), 5), 3)) // ERG back as the sprint ends
+    }
+
+    @Test fun `a resistance level is sent once, again when it changes`() {
+        val pacer = ErgSendPacer()
+        assertTrue(pacer.due(ErgCommand.Resist(30), 0))
+        assertFalse(pacer.due(ErgCommand.Resist(30), 5_000))
+        assertTrue(pacer.due(ErgCommand.Resist(40), 6_000))
+        assertTrue(pacer.due(ErgCommand.Release, 7_000))
+        assertTrue(pacer.due(ErgCommand.Resist(40), 8_000))
+    }
+
     @Test fun `paused and before START there is no lead, the When paused watts`() {
         val p = ErgPlanner()
         assertEquals(target(140), p.next(lead(running.copy(stepIndex = 0, elapsedInStepSec = 598, workoutPaused = true)), 0))

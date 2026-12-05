@@ -12,6 +12,14 @@ class FecBleTest {
     private fun hex(s: String) = s.split(' ').map { it.toInt(16).toByte() }.toByteArray()
     private fun xor(b: ByteArray) = b.fold(0) { acc, x -> acc xor (x.toInt() and 0xFF) }
 
+    @Test fun `resistance is page 48 in half percent`() {
+        val f = FecBle.basicResistance(30)
+        assertEquals(0x30, f[4].toInt() and 0xFF)
+        assertEquals(60, f[11].toInt() and 0xFF)
+        assertEquals(0, xor(f.copyOf(f.size - 1)) xor (f.last().toInt() and 0xFF))
+        assertEquals(200, FecBle.basicResistance(150)[11].toInt() and 0xFF)
+    }
+
     @Test fun `target power is page 49 in quarter watts, wrapped as an ANT acknowledged message`() {
         // 250 W = 1000 quarter watts = 0x03E8.
         val m = FecBle.targetPower(250)

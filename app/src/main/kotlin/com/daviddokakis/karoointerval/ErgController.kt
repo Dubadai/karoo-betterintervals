@@ -149,7 +149,7 @@ class ErgController(
         trainer.start(m)
         // Turned off on the screen: hand the trainer back, stay connected for the way back on.
         val cmd = planner.next(
-            ErgInputs(indoor.value, !st.ergOffThisRide, recording.value, st, store.ergRecoveryPct.value, afterFinish, store.ergLeadSec.value),
+            ErgInputs(indoor.value, !st.ergOffThisRide, recording.value, st, store.ergRecoveryPct.value, afterFinish, store.ergLeadSec.value, store.freeResistPct.value),
             System.currentTimeMillis() / 1000,
         )
         val send = if (cmd is ErgCommand.Target) ErgCommand.Target(matched(cmd.watts, st, m)) else cmd
@@ -157,6 +157,7 @@ class ErgController(
             when (send) {
                 is ErgCommand.Target -> trainer.setTarget(send.watts)
                 ErgCommand.Release -> trainer.release()
+                is ErgCommand.Resist -> trainer.resistance(send.pct)
             }
         }
         val status = if (st.ergOffThisRide) ErgStatus.OFF else when (trainer.link.value) {

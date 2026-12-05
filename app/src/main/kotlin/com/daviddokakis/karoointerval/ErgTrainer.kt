@@ -70,6 +70,8 @@ class ErgTrainer(context: Context) : TrainerLink {
     private var pending: Int? = null
     /** How we talk to the connected trainer: FE-C over Bluetooth instead of FTMS. */
     private var fec = false
+    /** Holding a Resistance level (a freeride step over FE-C): released like ERG. */
+    private var resisting = false
 
     /**
      * The trainer to look for: a Bluetooth address, or an ANT+ device number. [overAnt]: drive it
@@ -92,6 +94,7 @@ class ErgTrainer(context: Context) : TrainerLink {
     override fun setTarget(watts: Int) {
         main.post {
             pending = watts
+            resisting = false
             if (controlled) flush() else if (ready) requestControl()
         }
     }
@@ -100,11 +103,23 @@ class ErgTrainer(context: Context) : TrainerLink {
     override fun release() {
         main.post {
             pending = null
-            if (controlled) { Timber.i("ERG: handed the trainer back"); writeCmd(handBack()); controlled = false }
+            if (controlled || resisting) { Timber.i("ERG: handed the trainer back"); writeCmd(handBack()); controlled = false; resisting = false }
         }
     }
 
     private fun handBack(): ByteArray = if (fec) FecBle.flatRoad() else byteArrayOf(OP_RESET)
+
+    /** FE-C: page 48 at [pct] %; FTMS trainers get the hand-back (their resistance levels differ). */
+    override fun resistance(pct: Int) {
+        if (!fec) return release()
+        main.post {
+            pending = null
+            controlled = false
+            resisting = true
+            Timber.i("ERG: resistance %d %% (FE-C)", pct)
+            writeCmd(FecBle.basicResistance(pct))
+        }
+    }
 
     /** FTMS asks for control and waits for the answer; FE-C has no such step. */
     private fun requestControl() {
@@ -134,7 +149,7 @@ class ErgTrainer(context: Context) : TrainerLink {
             main.postDelayed({ g.disconnect(); g.close() }, 300)
         }
         gatt = null
-        controlled = false; ready = false
+        controlled = false; resisting = false; ready = false
         queue.clear(); busy = false
         _link.value = ErgLink.OFF
     }
@@ -194,7 +209,7 @@ class ErgTrainer(context: Context) : TrainerLink {
             main.post {
                 if (g !== gatt) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) { g.discoverServices(); return@post }
-                g.close(); gatt = null; controlled = false; ready = false
+                g.close(); gatt = null; controlled = false; resisting = false; ready = false
                 queue.clear(); busy = false
                 lost("disconnected ($status)")
             }
@@ -279,7 +294,7 @@ class ErgTrainer(context: Context) : TrainerLink {
         Timber.w("ERG: %s", why)
         problem = why
         stopScan()
-        gatt?.close(); gatt = null; controlled = false; ready = false
+        gatt?.close(); gatt = null; controlled = false; resisting = false; ready = false
         queue.clear(); busy = false
         if (want == null) { _link.value = ErgLink.OFF; return }
         _link.value = ErgLink.LOST
