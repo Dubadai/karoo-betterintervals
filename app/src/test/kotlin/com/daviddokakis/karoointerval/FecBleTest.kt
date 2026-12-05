@@ -12,6 +12,14 @@ class FecBleTest {
     private fun hex(s: String) = s.split(' ').map { it.toInt(16).toByte() }.toByteArray()
     private fun xor(b: ByteArray) = b.fold(0) { acc, x -> acc xor (x.toInt() and 0xFF) }
 
+    @Test fun `resistance is page 48 in half percent`() {
+        val f = FecBle.basicResistance(30)
+        assertEquals(0x30, f[4].toInt() and 0xFF)
+        assertEquals(60, f[11].toInt() and 0xFF)
+        assertEquals(0, xor(f.copyOf(f.size - 1)) xor (f.last().toInt() and 0xFF))
+        assertEquals(200, FecBle.basicResistance(150)[11].toInt() and 0xFF)
+    }
+
     @Test fun `target power is page 49 in quarter watts, wrapped as an ANT acknowledged message`() {
         // 250 W = 1000 quarter watts = 0x03E8.
         val m = FecBle.targetPower(250)
@@ -33,6 +41,15 @@ class FecBleTest {
         val m = FecBle.flatRoad()
         assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF 20 4E 50"), m.copyOf(12))
         assertEquals(0, xor(m))
+    }
+
+    @Test fun `a slope is page 51 in hundredths of a percent from minus 200`() {
+        val m = FecBle.road(4f)
+        // 204 % → 20400 = 0x4FB0
+        assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF B0 4F 50"), m.copyOf(12))
+        assertEquals(0, xor(m))
+        assertArrayEquals(FecBle.flatRoad(), FecBle.road(0f))
+        assertEquals(0x4D, FecBle.road(-2.5f)[10].toInt() and 0xFF) // 197.5 % → 19750 = 0x4D26
     }
 
     @Test fun `reads the trainer's watts from page 25`() {

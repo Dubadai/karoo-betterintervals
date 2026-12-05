@@ -74,7 +74,7 @@ class SetupActivity : AppearanceActivity() {
         karoo.connect { connected ->
             if (!connected) return@connect
             karoo.addConsumer<SavedDevices> { e ->
-                val name = e.devices.firstOrNull { it.enabled && "TYPE_TRAINER_ID" in it.supportedDataTypes }?.name
+                val name = ErgController.trainerPick(e, store.ergConnection.value)?.name
                 if (name != trainerName) { trainerName = name; runOnUiThread { render() } }
             }
         }
@@ -130,7 +130,7 @@ class SetupActivity : AppearanceActivity() {
         val text = when (erg) {
             ErgStatus.READY -> getString(R.string.erg_card_ready, name)
             ErgStatus.HOLDING -> getString(R.string.erg_card_on, name)
-            ErgStatus.FREE -> getString(R.string.erg_card_free, name)
+            ErgStatus.FREE -> st.ergMode?.let { getString(R.string.erg_card_mode, name, it) } ?: getString(R.string.erg_card_free, name)
             ErgStatus.CONNECTING -> getString(R.string.erg_card_connecting)
             ErgStatus.LOST -> getString(R.string.erg_card_lost)
             ErgStatus.OFF -> getString(R.string.erg_card_off)
@@ -617,7 +617,7 @@ class SetupActivity : AppearanceActivity() {
         val before: String
         val after: String
         if (st != null && !st.notStarted) {
-            val step = st.currentStep?.takeIf { !it.hr } ?: return null
+            val step = st.currentStep?.takeIf { !it.hr && !it.free } ?: return null
             pct = st.plan?.scalePct ?: 100
             val now = step.targetAt(st.elapsedInStepSec)
             title = getString(R.string.current_interval)
@@ -626,7 +626,7 @@ class SetupActivity : AppearanceActivity() {
         } else {
             // Not started: the plan as loaded (unscaled) and its first step
             val plan = store.plan.value?.takeIf { !it.hrOnly } ?: return null
-            val first = plan.steps.firstOrNull()?.takeIf { !it.hr } ?: return null
+            val first = plan.steps.firstOrNull()?.takeIf { !it.hr && !it.free } ?: return null
             pct = store.scalePct.value
             val json = week.firstOrNull { it.plan.id == plan.id }?.json ?: store.selectedJson
             val name = stepName(leafStepsOf(json?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }, plan)?.firstOrNull(), first, plan.ftp)

@@ -133,14 +133,19 @@ class WorkoutSession(
     }
 
     /** The ERG pill (from [ErgController]); only redraws when it changes. */
-    fun setErg(status: ErgStatus?, watts: Int?) {
+    fun setErg(status: ErgStatus?, watts: Int?, mode: String? = null) {
         val st = _state.value
-        if (st.erg != status || st.ergWatts != watts) _state.update { it.copy(erg = status, ergWatts = watts) }
+        if (st.erg != status || st.ergWatts != watts || st.ergMode != mode) _state.update { it.copy(erg = status, ergWatts = watts, ergMode = mode) }
     }
 
     /** A trainer is sending power on an outdoor profile (from [ErgController]). */
     fun setTrainerOutdoor(on: Boolean) {
         if (_state.value.trainerOutdoor != on) _state.update { it.copy(trainerOutdoor = on) }
+    }
+
+    /** What's wrong with the ERG setup, for the indoor start screen (from [ErgController]); null: nothing. */
+    fun setErgSetupHint(text: String?) {
+        if (_state.value.ergSetupHint != text) _state.update { it.copy(ergSetupHint = text) }
     }
 
     fun viewStarted() { viewsActive.incrementAndGet() }
