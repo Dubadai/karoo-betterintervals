@@ -123,4 +123,95 @@ class ErgPlannerTest {
         now += 1_000
         assertEquals(target(300) to true, step(enabled = true))          // then the 2 s keep-alive
     }
+
+    // ---- Next step early (lead time) ----------------------------------------------------------
+
+    private fun lead(s: ScreenState, sec: Int = 5) = ErgInputs(true, true, true, s, leadSec = sec)
+
+    @Test fun `off, the trainer changes with the step`() {
+        val p = ErgPlanner()
+        assertEquals(target(150), p.next(lead(running.copy(stepIndex = 0, elapsedInStepSec = 599), sec = 0), 0))
+        assertEquals(target(300), p.next(lead(running.copy(stepIndex = 1, elapsedInStepSec = 0), sec = 0), 1))
+    }
+
+    @Test fun `the next step's watts go out the lead time before it`() {
+        val p = ErgPlanner()
+        assertEquals(target(150), p.next(lead(running.copy(stepIndex = 0, elapsedInStepSec = 594)), 0)) // 6 s left
+        assertEquals(target(300), p.next(lead(running.copy(stepIndex = 0, elapsedInStepSec = 595)), 1)) // 5 s left
+        assertEquals(target(300), p.next(lead(running.copy(stepIndex = 1, elapsedInStepSec = 0)), 6))   // the step itself
+        assertEquals(target(300), p.next(lead(running.copy(stepIndex = 1, elapsedInStepSec = 294)), 7))
+    }
+
+    @Test fun `a ramp runs the lead time ahead, and a ramp next starts on time`() {
+        val p = ErgPlanner()
+        // 300 → ramp 120..240 over 300 s: 5 s before it, the ramp's first watts; inside it, 5 s ahead
+        assertEquals(target(120), p.next(lead(running.copy(stepIndex = 1, elapsedInStepSec = 295)), 0))
+        assertEquals(target(122), p.next(lead(running.copy(stepIndex = 1, elapsedInStepSec = 299)), 1))
+        assertEquals(target(122), p.next(lead(running.copy(stepIndex = 2, elapsedInStepSec = 0)), 2))
+        assertEquals(target(182), p.next(lead(running.copy(stepIndex = 2, elapsedInStepSec = 150)), 3))
+    }
+
+    @Test fun `no watts early into a heart-rate step, the trainer is handed back on time`() {
+        val p = ErgPlanner()
+        // The ramp ends at 240 W; the heart-rate step after it has no watts
+        assertEquals(target(240), p.next(lead(running.copy(stepIndex = 2, elapsedInStepSec = 298)), 0))
+        assertEquals(ErgCommand.Release, p.next(lead(running.copy(stepIndex = 3, elapsedInStepSec = 0)), 1))
+    }
+
+    @Test fun `the last step holds to the end`() {
+        val p = ErgPlanner()
+        val last = plan.copy(steps = listOf(PlanStep(300, 300, 300), PlanStep(120, 100, 160, ramp = true)))
+        assertEquals(target(100), p.next(lead(running.copy(plan = last, stepIndex = 0, elapsedInStepSec = 295)), 0))
+        assertEquals(target(160), p.next(lead(running.copy(plan = last, stepIndex = 1, elapsedInStepSec = 118)), 1)) // not past its end
+        assertEquals(ErgCommand.Release, p.next(lead(running.copy(plan = last, stepIndex = 1, elapsedInStepSec = 120, finished = true)), 2))
+    }
+
+    @Test fun `a step shorter than the lead time is passed over`() {
+        val short = plan.copy(steps = listOf(PlanStep(60, 150, 150), PlanStep(3, 400, 400), PlanStep(60, 200, 200)))
+        assertEquals(200, ErgPlanner.targetAhead(short, 0, 58, 5))   // 2 s of step 1, 3 s of step 2, into step 3
+        assertEquals(400, ErgPlanner.targetAhead(short, 0, 56, 5))
+        assertEquals(150, ErgPlanner.targetAhead(short, 0, 54, 5))
+    }
+
+    // ---- Freeride (sprints) ---------------------------------------------------------------------
+
+    /** 2 min easy, a 12 s freeride sprint, 3 min easy, a 4 s freeride kick, 1 min easy. */
+    private val sprints = plan.copy(steps = listOf(
+        PlanStep(120, 140, 140), PlanStep(12, 0, 0, free = true), PlanStep(180, 140, 140),
+        PlanStep(4, 0, 0, free = true), PlanStep(60, 140, 140),
+    ))
+    private fun sprint(step: Int, sec: Int) = running.copy(plan = sprints, stepIndex = step, elapsedInStepSec = sec)
+
+    @Test fun `a freeride step hands the trainer back, never ERG 0 W`() {
+        val p = ErgPlanner()
+        assertEquals(target(140), p.next(on(sprint(0, 119)), 0))
+        assertEquals(ErgCommand.Release, p.next(on(sprint(1, 0)), 1))
+        assertEquals(ErgCommand.Release, p.next(on(sprint(1, 11)), 2))
+        assertEquals(target(140), p.next(on(sprint(2, 0)), 3)) // back at once: no soft start after a sprint
+    }
+
+    @Test fun `with Next step early the road is there before the sprint, and ERG comes back on time`() {
+        val p = ErgPlanner()
+        assertEquals(target(140), p.next(lead(sprint(0, 114)), 0)) // 6 s before the sprint
+        assertEquals(ErgCommand.Release, p.next(lead(sprint(0, 115)), 1)) // 5 s before
+        // Inside the sprint the lead doesn't look ahead: the last 5 s stay free
+        assertEquals(ErgCommand.Release, p.next(lead(sprint(1, 7)), 2))
+        assertEquals(ErgCommand.Release, p.next(lead(sprint(1, 11)), 3))
+        assertEquals(target(140), p.next(lead(sprint(2, 0)), 4))
+    }
+
+    @Test fun `a sprint shorter than the lead still gets its road`() {
+        val p = ErgPlanner()
+        assertTrue(ErgPlanner.freeWithin(sprints, 2, 176, 5))  // the 4 s kick starts in 4 s
+        assertFalse(ErgPlanner.freeWithin(sprints, 2, 170, 5)) // in 10 s: not yet
+        assertEquals(ErgCommand.Release, p.next(lead(sprint(2, 176)), 0))
+        assertEquals(ErgCommand.Release, p.next(lead(sprint(3, 3)), 1))
+        assertEquals(target(140), p.next(lead(sprint(4, 0)), 2))
+    }
+
+    @Test fun `paused and before START there is no lead, the When paused watts`() {
+        val p = ErgPlanner()
+        assertEquals(target(140), p.next(lead(running.copy(stepIndex = 0, elapsedInStepSec = 598, workoutPaused = true)), 0))
+        assertEquals(target(140), p.next(lead(running.copy(notStarted = true)), 1))
+    }
 }

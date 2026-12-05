@@ -19,6 +19,11 @@
     <string name="left">%1$s left</string>
     <string name="lands_at">Lands at %1$s</string>
     <string name="step_summary">%1$s · %2$d W</string>
+    <string name="step_summary_free">%1$s · free</string>
+    <!-- A freeride step (intervals.icu "freeride", ERG off): its target, name and detail -->
+    <string name="free_target">Free</string>
+    <string name="freeride">Freeride</string>
+    <string name="freeride_detail">ERG off · flat road, ride it on the gears</string>
     <string name="step_summary_ramp">%1$s · %2$d-%3$d W</string>
     <!-- A heart-rate step in Next up: bpm, or % of LTHR (tap the Target tile) -->
     <string name="step_summary_bpm">%1$s · %2$d bpm</string>
@@ -130,6 +135,9 @@
     <string name="match_pm_last">Last ride, trainer vs PM: %1$s.</string>
     <string name="match_pm_cold">Cold start %1$s %%, warm after %2$d min.</string>
     <string name="erg_paused">Paused · ERG %1$d W</string>
+    <string name="erg_lead">Next step early</string>
+    <string name="erg_lead_help">The trainer gets each step\'s watts this long before the step starts, so they have changed by the time it does. The lap still changes on time.</string>
+    <string name="erg_lead_sec">%1$d s</string>
     <string name="power_smoothing_help">The big watts: instant, or averaged over 3, 5 or 10 seconds. 3 s is steady and still quick.</string>
     <string name="smoothing_instant">Instant</string>
     <string name="smoothing_3s">3 s</string>

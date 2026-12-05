@@ -242,7 +242,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         }
         // No tap on the top row: it switched ERG off by accident mid-ride (2026-11-11). ERG for
         // this ride is switched on the Workouts page.
-        val topLanding = s.landStep?.takeIf { tops.firstOrNull() == TopRow.TARGET && s.erg == null }?.targetAt(0)?.toString()
+        val topLanding = s.landStep?.takeIf { tops.firstOrNull() == TopRow.TARGET && s.erg == null }?.let(::landingText)
         v.setViewVisibility(R.id.top_img, if (topItems.isEmpty()) View.INVISIBLE else View.VISIBLE)
         if (topItems.isNotEmpty()) {
             v.setImageViewBitmap(R.id.top_img, TopRowArt.draw(res, topItems, TOP_ROW_PX * density / 1.875f * scale, (40 * density).roundToInt(), color(R.color.text), topLanding, iconGap = TOP_ICON_GAP))
@@ -254,7 +254,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         // Two or more metrics: a tap goes to the next.
         // One Target: a tap shows the target or its range (power), bpm or % of LTHR (heart rate).
         val ink = color(R.color.text)
-        val landing = s.landStep?.takeIf { tops.firstOrNull() != TopRow.TARGET }?.targetAt(0)?.toString()
+        val landing = s.landStep?.takeIf { tops.firstOrNull() != TopRow.TARGET }?.let(::landingText)
         // One tile left: it takes the whole width; none: no tile row
         val tileRow = if (leftShow == null && rightShow == null) View.GONE else View.VISIBLE
         v.setViewVisibility(R.id.tiles_row, tileRow)
@@ -855,7 +855,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         TopRow.CALORIES -> s.calories?.toString() ?: "--"
         // km/h or mph as the rider profile has it, one decimal (like SmallerFields)
         TopRow.SPEED -> s.speedMs?.let { String.format(java.util.Locale.US, "%.1f", it * if (s.imperial) 2.236936 else 3.6) } ?: "--"
-        TopRow.TARGET -> {
+        TopRow.TARGET -> if (s.freeStep) context.getString(R.string.free_target) else {
             val band = s.targetRange
             // A plain hyphen, like the Karoo's own target ("162-162"): Relative has no en dash
             val dash = if (inTile) "-" else " - "
@@ -1111,6 +1111,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
             }
         }
         val unit = when {
+            step.free -> "" // "Free", no watts
             !step.hr -> "W"
             s.showsPct -> "%"
             else -> "bpm"
@@ -1253,7 +1254,12 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         return v
     }
 
-    private fun summary(step: PlanStep): String = if (step.isRange && step.rangeLow != null && step.rangeHigh != null) {
+    /** Where a jump lands: its first watts, or Free for a freeride step. */
+    private fun landingText(step: PlanStep): String = if (step.free) context.getString(R.string.free_target) else step.targetAt(0).toString()
+
+    private fun summary(step: PlanStep): String = if (step.free) {
+        context.getString(R.string.step_summary_free, formatClock(step.durationSec))
+    } else if (step.isRange && step.rangeLow != null && step.rangeHigh != null) {
         context.getString(R.string.step_summary_ramp, formatClock(step.durationSec), step.rangeLow, step.rangeHigh)
     } else if (step.isRamp) {
         // A ramp reads as one, never as a range (docs/design/indoor-ride-notes)
@@ -1263,6 +1269,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
     }
 
     private fun summaryWithZone(step: PlanStep, ftp: Int?): String {
+        if (step.free) return summary(step)
         val zone = Zones.zoneOf(step.avgWatts, ftp) ?: return summary(step)
         return "${summary(step)} · Z$zone"
     }

@@ -121,7 +121,7 @@ class WorkoutDetailsActivity : AppearanceActivity() {
             content.addView(settingsHeading(R.drawable.ic_settings_colours, getString(R.string.time_in_zones)))
             val secs = IntArray(7)
             plan.steps.forEach { st ->
-                if (st.hr) return@forEach
+                if (st.hr || st.free) return@forEach
                 for (i in 0 until st.durationSec) {
                     val watts = (st.startWatts + (st.endWatts - st.startWatts) * (i + 0.5) / st.durationSec).roundToInt()
                     Zones.zoneOf(if (st.isRamp) watts else st.avgWatts, ftp)?.let { secs[it - 1]++ }
@@ -224,12 +224,14 @@ class WorkoutDetailsActivity : AppearanceActivity() {
         val name = stepName(json, st, ftp)
         val unit = if (st.hr) "bpm" else "W"
         val watts = when {
+            st.free -> getString(R.string.free_target)
             st.isRamp -> "${st.startWatts} → ${st.endWatts} $unit"
             st.isRange && st.rangeLow != null && st.rangeHigh != null -> "${st.rangeLow}–${st.rangeHigh} $unit"
             else -> "${st.avgWatts} $unit"
         }
         val pct = { w: Int -> if (ftp != null && ftp > 0) (w * 100.0 / ftp).roundToInt() else null }
         val detail = when {
+            st.free -> getString(R.string.freeride_detail)
             st.hr && st.pctUnit != null -> if (st.pctLow != st.pctHigh) "${st.pctLow}–${st.pctHigh} % ${pctName(st.pctUnit)}" else "${st.pctLow} % ${pctName(st.pctUnit)}"
             st.hr -> ""
             else -> listOfNotNull(
