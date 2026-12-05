@@ -97,7 +97,9 @@ class IntervalsIcu(private val athleteId: String, private val apiKey: String) {
          */
         internal fun stepOf(step: JSONObject, duration: Int, ftp: Int?, lthr: Int?): PlanStep {
             // "- 12s freeride" (ERG off), or a step with no target at all: nothing to hold, never 0 W
-            if (step.optBoolean("freeride", false) || TARGET_KEYS.none { step.has(it) }) return PlanStep(duration, 0, 0, free = true)
+            // "#ROAD 4#" or "#RES 30#" in the step's words: the trainer rides it that way, not in ERG
+            val mode = StepMode.parse(step.optString("text"))
+            if (step.optBoolean("freeride", false) || TARGET_KEYS.none { step.has(it) }) return PlanStep(duration, 0, 0, free = true, mode = mode)
             val hr = !step.has("power") && (step.has("_hr") || step.has("hr"))
             val written = step.optJSONObject(if (hr) "hr" else "power")
             val resolved = step.optJSONObject(if (hr) "_hr" else "_power")
@@ -120,12 +122,12 @@ class IntervalsIcu(private val athleteId: String, private val apiKey: String) {
             val pctLow = unit?.let { written?.optDoubleOrNull("start")?.roundToInt() } ?: pctValue
             val pctHigh = unit?.let { written?.optDoubleOrNull("end")?.roundToInt() } ?: pctValue
             if (ramp && low != null && high != null) {
-                return PlanStep(duration, low, high, ramp = true, hr = hr, pctUnit = unit, pctLow = pctLow, pctHigh = pctHigh)
+                return PlanStep(duration, low, high, ramp = true, hr = hr, pctUnit = unit, pctLow = pctLow, pctHigh = pctHigh, mode = mode)
             }
             val target = resolvedOr("value") ?: if (low != null && high != null) (low + high) / 2 else 0
             return PlanStep(
                 duration, target, target, rangeLow = low, rangeHigh = high, isRange = writtenAsRange, hr = hr,
-                pctUnit = unit, pctLow = pctLow, pctHigh = pctHigh,
+                pctUnit = unit, pctLow = pctLow, pctHigh = pctHigh, mode = mode,
             )
         }
 

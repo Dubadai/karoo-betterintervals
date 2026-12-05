@@ -133,6 +133,8 @@ data class ScreenState(
     val erg: ErgStatus? = null,
     /** The watts the trainer holds now, while [erg] is [ErgStatus.HOLDING]. */
     val ergWatts: Int? = null,
+    /** The trainer's mode on a tagged or freeride step ("ROAD", "ROAD 4%", "RES 30%"), while [erg] is [ErgStatus.FREE]. */
+    val ergMode: String? = null,
     /** ERG turned off from the screen (tap the pill) for this ride: ride free, with the gauge. */
     val ergOffThisRide: Boolean = false,
     /** The Karoo's ride profile is marked indoor: the Karoo's start / pause button runs the workout. */

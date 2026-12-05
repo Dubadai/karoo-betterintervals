@@ -1,6 +1,7 @@
 package com.daviddokakis.karoointerval
 
 import java.util.UUID
+import kotlin.math.roundToInt
 
 /**
  * ANT+ FE-C over Bluetooth: the Tacx way of controlling a trainer over Bluetooth (older Tacx
@@ -49,8 +50,11 @@ object FecBle {
      * Reset), so this is how we let go: the trainer leaves ERG and the rider just pedals.
      * Grade in 0.01 % from −200 % (20000 = 0 %); rolling resistance 0.004 in 5·10⁻⁵ units.
      */
-    fun flatRoad(): ByteArray {
-        val grade = 20_000
+    fun flatRoad(): ByteArray = road(0f)
+
+    /** Page 51 at [gradePct] %: a road with a slope (a step tagged `#ROAD 4#`), same units as [flatRoad]. */
+    fun road(gradePct: Float): ByteArray {
+        val grade = ((gradePct + 200f) * 100f).roundToInt().coerceIn(0, 40_000)
         return frame(intArrayOf(PAGE_TRACK_RESISTANCE, 0xFF, 0xFF, 0xFF, 0xFF, grade and 0xFF, grade shr 8 and 0xFF, 80))
     }
 

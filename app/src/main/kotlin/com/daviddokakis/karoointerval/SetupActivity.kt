@@ -130,7 +130,7 @@ class SetupActivity : AppearanceActivity() {
         val text = when (erg) {
             ErgStatus.READY -> getString(R.string.erg_card_ready, name)
             ErgStatus.HOLDING -> getString(R.string.erg_card_on, name)
-            ErgStatus.FREE -> getString(R.string.erg_card_free, name)
+            ErgStatus.FREE -> st.ergMode?.let { getString(R.string.erg_card_mode, name, it) } ?: getString(R.string.erg_card_free, name)
             ErgStatus.CONNECTING -> getString(R.string.erg_card_connecting)
             ErgStatus.LOST -> getString(R.string.erg_card_lost)
             ErgStatus.OFF -> getString(R.string.erg_card_off)

@@ -16,7 +16,8 @@ import java.math.BigDecimal
 
 /**
  * The app's own ANT+ FE-C connection to the trainer, through the ANT+ Plugin Service: target
- * power (page 49), handing back as a flat road (page 51 at 0 %), and the trainer's power,
+ * power (page 49), handing back as a flat road (page 51 at 0 %), a step's own mode (a slope on
+ * page 51, a brake level on page 48), and the trainer's power,
  * cadence (page 25) and speed (page 16). Settings › Trainer › Connection › ANT+ ([ErgConnection]).
  * For trainers the app can't reach over Bluetooth, like the original Tacx NEO (T2800): its one
  * Bluetooth connection is usually the Karoo's, and it has no FTMS.
@@ -74,8 +75,11 @@ class AntFecTrainer(context: Context) : TrainerLink {
     private var sent: Int? = null
     private var sentAtMs = 0L
     private var controlled = false
-    /** Holding a Resistance level (a freeride step): released like ERG. */
+    /** Holding the step's own mode (a freeride or tagged step) instead of ERG: released like ERG. */
     private var resisting = false
+    /** What [hold] sends: a brake level (page 48), else a road at [grade] % (page 51; 0: the flat road that hands back). */
+    private var brakePct: Int? = null
+    private var grade: BigDecimal = BigDecimal.ZERO
     /** A plugin request is out (the plugin takes one at a time); since when, in case it never answers. */
     private var busySinceMs = 0L
     /** The plugin needs a moment after each answer before it takes the next request. */
@@ -132,8 +136,9 @@ class AntFecTrainer(context: Context) : TrainerLink {
             if (!controlled && !resisting) return@post
             controlled = false
             resisting = false
+            brakePct = null; grade = BigDecimal.ZERO
             Timber.i("ERG: handed the trainer back (ANT+)")
-            flatRoad(FLAT_TRIES)
+            hold(FLAT_TRIES)
         }
     }
 
@@ -142,8 +147,21 @@ class AntFecTrainer(context: Context) : TrainerLink {
             pending = null
             controlled = false
             resisting = true
+            brakePct = pct.coerceIn(0, 100)
             Timber.i("ERG: resistance %d %% (ANT+)", pct)
-            basicResistance(pct.coerceIn(0, 100), FLAT_TRIES)
+            hold(FLAT_TRIES)
+        }
+    }
+
+    override fun road(gradePct: Float) {
+        h.post {
+            pending = null
+            controlled = false
+            resisting = true
+            brakePct = null
+            grade = gradePct.coerceIn(StepMode.GRADE.start, StepMode.GRADE.endInclusive).toBigDecimal().setScale(2, java.math.RoundingMode.HALF_UP)
+            Timber.i("ERG: road %s %% (ANT+)", grade)
+            hold(FLAT_TRIES)
         }
     }
 
@@ -152,7 +170,10 @@ class AntFecTrainer(context: Context) : TrainerLink {
         h.post {
             if (ergNumber == null) return@post
             // The connection stays for the sensor: hand back now. Otherwise closing does it.
-            if ((controlled || resisting) && sensorNumber != null && sensorNumber == number) { controlled = false; resisting = false; pending = null; flatRoad(FLAT_TRIES) }
+            if ((controlled || resisting) && sensorNumber != null && sensorNumber == number) {
+                controlled = false; resisting = false; pending = null; brakePct = null; grade = BigDecimal.ZERO
+                hold(FLAT_TRIES)
+            }
             ergNumber = null
             reconcile()
         }
@@ -304,48 +325,34 @@ class AntFecTrainer(context: Context) : TrainerLink {
         if (controlled && p != null && p != sent) flush()
     }
 
-    /** Page 51 at 0 %: FE-C has no "hand back", so the trainer rides like a flat road. */
-    private fun flatRoad(tries: Int) {
+    /**
+     * What the trainer holds outside ERG, queued like the rest: page 48 at [brakePct], else page 51
+     * at [grade] (0 %: the trainer rides like a flat road; FE-C has no "hand back"). Read as it goes
+     * out, so the newest wins.
+     */
+    private fun hold(tries: Int) {
         val p = pcc ?: return
         if (controlled) return // a new target came in meanwhile
         val now = System.currentTimeMillis()
         val wait = maxOf(nextOkAtMs - now, if (busySinceMs != 0L && now - busySinceMs < BUSY_MS) 500L else 0L)
-        if (wait > 0) { h.postDelayed({ flatRoad(tries) }, wait); return }
+        if (wait > 0) { h.postDelayed({ hold(tries) }, wait); return }
         busySinceMs = now
-        val ok = runCatching {
-            p.trainerMethods.requestSetTrackResistance(BigDecimal.ZERO, ROLLING) { status ->
-                h.post {
-                    busySinceMs = 0L
-                    nextOkAtMs = System.currentTimeMillis() + GAP_MS
-                    if (status != RequestStatus.SUCCESS && tries > 1) flatRoad(tries - 1)
-                    else if (status != RequestStatus.SUCCESS) Timber.w("ERG: flat road answered %s", status)
-                }
+        val pct = brakePct
+        val answered = { status: RequestStatus ->
+            h.post {
+                busySinceMs = 0L
+                nextOkAtMs = System.currentTimeMillis() + GAP_MS
+                if (status != RequestStatus.SUCCESS && tries > 1) hold(tries - 1)
+                else if (status != RequestStatus.SUCCESS) Timber.w("ERG: %s answered %s", if (pct != null) "resistance" else "road", status)
             }
+            Unit
+        }
+        val ok = runCatching {
+            if (pct != null) p.trainerMethods.requestSetBasicResistance(BigDecimal(pct)) { answered(it) }
+            else p.trainerMethods.requestSetTrackResistance(grade, ROLLING) { answered(it) }
         }.getOrDefault(false)
         sent = null
-        if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ flatRoad(tries - 1) }, 500) }
-    }
-
-    /** Page 48: a fixed brake at [pct] % (Resistance mode), queued like the rest. */
-    private fun basicResistance(pct: Int, tries: Int) {
-        val p = pcc ?: return
-        if (controlled || !resisting) return // a new target or a hand-back came in meanwhile
-        val now = System.currentTimeMillis()
-        val wait = maxOf(nextOkAtMs - now, if (busySinceMs != 0L && now - busySinceMs < BUSY_MS) 500L else 0L)
-        if (wait > 0) { h.postDelayed({ basicResistance(pct, tries) }, wait); return }
-        busySinceMs = now
-        val ok = runCatching {
-            p.trainerMethods.requestSetBasicResistance(BigDecimal(pct)) { status ->
-                h.post {
-                    busySinceMs = 0L
-                    nextOkAtMs = System.currentTimeMillis() + GAP_MS
-                    if (status != RequestStatus.SUCCESS && tries > 1) basicResistance(pct, tries - 1)
-                    else if (status != RequestStatus.SUCCESS) Timber.w("ERG: resistance answered %s", status)
-                }
-            }
-        }.getOrDefault(false)
-        sent = null
-        if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ basicResistance(pct, tries - 1) }, 500) }
+        if (!ok) { busySinceMs = 0L; if (tries > 1) h.postDelayed({ hold(tries - 1) }, 500) }
     }
 
     /**
@@ -400,7 +407,7 @@ class AntFecTrainer(context: Context) : TrainerLink {
         if ((controlled || resisting) && p != null) {
             h.postDelayed({ runCatching { p.trainerMethods.requestSetTrackResistance(BigDecimal.ZERO, ROLLING) { } } }, waitMs)
         }
-        controlled = false; resisting = false; pending = null
+        controlled = false; resisting = false; pending = null; brakePct = null; grade = BigDecimal.ZERO
         dropHandle(if (p != null) waitMs + 300L else 0L)
         number = null
         setLink(ErgLink.OFF)

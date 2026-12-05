@@ -41,6 +41,32 @@ class IntervalsIcuTest {
         assertNull(st.targetRange)
     }
 
+    @Test fun `a tag in the step's words sets its trainer mode and leaves the step's name`() {
+        val plan = IntervalsIcu.parseEvent(
+            event("""[{"duration": 12, "freeride": true, "text": "Sprint! #RES 30#"},
+                      {"duration": 12, "freeride": true, "text": "#ROAD# Sprint 2"},
+                      {"duration": 300, "power": {"value": 90, "units": "%ftp"}, "_power": {"value": 252}, "text": "Climb #road 4.5#"},
+                      {"duration": 60, "power": {"value": 50, "units": "%ftp"}, "_power": {"value": 140}, "text": "#ROAD -2,5 %#"},
+                      {"duration": 12, "freeride": true, "text": "Sprint"},
+                      {"duration": 12, "freeride": true, "text": "Typo #RES#"}]"""),
+        )!!
+        assertEquals(
+            listOf(StepMode.Resist(30), StepMode.Road(), StepMode.Road(4.5f), StepMode.Road(-2.5f), null, null),
+            plan.steps.map { it.mode },
+        )
+        assertEquals(listOf("Sprint!", "Sprint 2", "Climb", "", "Sprint", "Typo #RES#"), listOf("Sprint! #RES 30#", "#ROAD# Sprint 2", "Climb #road 4.5#", "#ROAD -2,5 %#", "Sprint", "Typo #RES#").map(StepMode::strip))
+        // A tagged power step keeps its watts as a guide
+        assertEquals(252, plan.steps[2].startWatts)
+        assertFalse(plan.steps[2].free)
+        assertEquals(listOf("RES 30%", "ROAD", "ROAD 4.5%", "ROAD -2.5%"), plan.steps.take(4).map { it.mode!!.mark })
+    }
+
+    @Test fun `tags are clamped to what a trainer can ride`() {
+        assertEquals(StepMode.Resist(100), StepMode.parse("#RES 150#"))
+        assertEquals(StepMode.Road(25f), StepMode.parse("#ROAD 40#"))
+        assertNull(StepMode.parse("Sprint #2"))
+    }
+
     @Test fun `power step without resolved values converts percent of FTP`() {
         val step = IntervalsIcu.parseEvent(event("""[{"duration": 60, "power": {"value": 50, "units": "%ftp"}}]"""))!!.steps.single()
         assertEquals(140, step.startWatts)

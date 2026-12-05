@@ -195,7 +195,7 @@ class WorkoutDetailsActivity : AppearanceActivity() {
             val children = step.optJSONArray("steps")
             if (children != null) {
                 val reps = getString(R.string.repeat_times, step.optInt("reps", 1))
-                into.addView(text(step.optString("text").trim().takeIf { it.isNotEmpty() }?.let { "$it · $reps" } ?: reps, 16f, R.color.settings_title, bold = true).apply { setPadding(dp(indent), dp(8), 0, dp(2)) })
+                into.addView(text(StepMode.strip(step.optString("text")).takeIf { it.isNotEmpty() }?.let { "$it · $reps" } ?: reps, 16f, R.color.settings_title, bold = true).apply { setPadding(dp(indent), dp(8), 0, dp(2)) })
                 val block = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                 // A thin line down the left: these repeat
                 val line = View(this).apply { setBackgroundColor(getColor(R.color.segment_track)) }
@@ -230,15 +230,16 @@ class WorkoutDetailsActivity : AppearanceActivity() {
             else -> "${st.avgWatts} $unit"
         }
         val pct = { w: Int -> if (ftp != null && ftp > 0) (w * 100.0 / ftp).roundToInt() else null }
+        val mode = st.mode?.let { getString(R.string.step_mode_detail, modeText(it)) }
         val detail = when {
-            st.free -> getString(R.string.freeride_detail)
+            st.free -> mode ?: getString(R.string.freeride_detail)
             st.hr && st.pctUnit != null -> if (st.pctLow != st.pctHigh) "${st.pctLow}–${st.pctHigh} % ${pctName(st.pctUnit)}" else "${st.pctLow} % ${pctName(st.pctUnit)}"
             st.hr -> ""
             else -> listOfNotNull(
                 pct(st.startWatts)?.let { a -> val b = pct(st.endWatts)!!; if (st.isRamp) "$a–$b % FTP" else "${pct(st.avgWatts)} % FTP" },
                 za?.let { a -> val b = zb ?: a; if (a == b) "Z$a" else "Z${minOf(a, b)}–${maxOf(a, b)}" },
             ).joinToString(" · ")
-        }
+        }.let { d -> if (st.free || mode == null) d else listOf(d, mode).filter { it.isNotBlank() }.joinToString(" · ") }
         return Triple(name, watts, detail)
     }
 

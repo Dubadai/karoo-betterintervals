@@ -2,6 +2,7 @@ package com.daviddokakis.karoointerval
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -202,8 +203,8 @@ class ErgPlannerTest {
 
     @Test fun `a sprint shorter than the lead still gets its road`() {
         val p = ErgPlanner()
-        assertTrue(ErgPlanner.freeWithin(sprints, 2, 176, 5))  // the 4 s kick starts in 4 s
-        assertFalse(ErgPlanner.freeWithin(sprints, 2, 170, 5)) // in 10 s: not yet
+        assertEquals(StepMode.Road(), ErgPlanner.modeWithin(sprints, 2, 176, 5)) // the 4 s kick starts in 4 s
+        assertNull(ErgPlanner.modeWithin(sprints, 2, 170, 5))                    // in 10 s: not yet
         assertEquals(ErgCommand.Release, p.next(lead(sprint(2, 176)), 0))
         assertEquals(ErgCommand.Release, p.next(lead(sprint(3, 3)), 1))
         assertEquals(target(140), p.next(lead(sprint(4, 0)), 2))
@@ -225,6 +226,68 @@ class ErgPlannerTest {
         assertTrue(pacer.due(ErgCommand.Resist(40), 6_000))
         assertTrue(pacer.due(ErgCommand.Release, 7_000))
         assertTrue(pacer.due(ErgCommand.Resist(40), 8_000))
+    }
+
+    // ---- Each step its own mode (tags in the step's words) ---------------------------------------
+
+    /**
+     * 2 min ERG, a sprint tagged #RES 30#, 2 min ERG, a sprint tagged #ROAD#, a climb tagged #ROAD 4#
+     * at 250 W (a guide), an untagged sprint, 1 min ERG.
+     */
+    private val mixed = plan.copy(steps = listOf(
+        PlanStep(120, 140, 140), PlanStep(12, 0, 0, free = true, mode = StepMode.Resist(30)),
+        PlanStep(120, 140, 140), PlanStep(12, 0, 0, free = true, mode = StepMode.Road()),
+        PlanStep(300, 250, 250, mode = StepMode.Road(4f)), PlanStep(10, 0, 0, free = true), PlanStep(60, 140, 140),
+    ))
+    private fun mixed(step: Int, sec: Int, lead: Int = 0, freeResist: Int = 0) =
+        ErgInputs(true, true, true, running.copy(plan = mixed, stepIndex = step, elapsedInStepSec = sec), leadSec = lead, freeResistPct = freeResist)
+
+    @Test fun `each step switches the trainer to its own mode, no hands needed`() {
+        val p = ErgPlanner()
+        assertEquals(target(140), p.next(mixed(0, 60), 0)); assertNull(p.mode)
+        assertEquals(ErgCommand.Resist(30), p.next(mixed(1, 0), 1)); assertEquals(StepMode.Resist(30), p.mode)
+        assertEquals(target(140), p.next(mixed(2, 0), 2))
+        assertEquals(ErgCommand.Release, p.next(mixed(3, 0), 3)); assertEquals(StepMode.Road(), p.mode) // #ROAD#: the flat road
+        // A tag on a power step: the trainer rides the slope, the 250 W are only a guide
+        assertEquals(ErgCommand.Road(4f), p.next(mixed(4, 100), 4)); assertEquals("ROAD 4%", p.mode?.mark)
+        assertEquals(ErgCommand.Release, p.next(mixed(5, 0), 5))                       // untagged: the setting, Road
+        assertEquals(ErgCommand.Resist(40), p.next(mixed(5, 0, freeResist = 40), 6))   // untagged: the setting, 40 %
+        assertEquals(target(140), p.next(mixed(6, 0), 7)); assertNull(p.mode)
+    }
+
+    @Test fun `a tag beats the Freeride steps setting`() {
+        assertEquals(ErgCommand.Release, ErgPlanner().next(mixed(3, 5, freeResist = 30), 0))
+        assertEquals(ErgCommand.Road(4f), ErgPlanner().next(mixed(4, 5, freeResist = 30), 0))
+    }
+
+    @Test fun `with Next step early ERG hands over to the next mode early, a mode changes to the next on time`() {
+        val p = ErgPlanner()
+        assertEquals(target(140), p.next(mixed(0, 114, lead = 5), 0))
+        assertEquals(ErgCommand.Resist(30), p.next(mixed(0, 115, lead = 5), 1)) // 5 s before the sprint
+        // The #ROAD# sprint, then the #ROAD 4# climb: no ERG between, so the slope comes on time
+        assertEquals(ErgCommand.Release, p.next(mixed(3, 9, lead = 5), 2))
+        assertEquals(ErgCommand.Road(4f), p.next(mixed(4, 0, lead = 5), 3))
+        // The climb, then an untagged sprint: still the climb to its end
+        assertEquals(ErgCommand.Road(4f), p.next(mixed(4, 298, lead = 5), 4))
+        // The sprint, then ERG: ERG comes back on time, never early
+        assertEquals(ErgCommand.Release, p.next(mixed(5, 8, lead = 5), 5))
+        assertEquals(target(140), p.next(mixed(6, 0, lead = 5), 6))
+    }
+
+    @Test fun `a tag on a heart-rate step rides that mode, without one the trainer is handed back`() {
+        val hrPlan = plan.copy(steps = listOf(PlanStep(300, 150, 150, hr = true, mode = StepMode.Road(2f)), PlanStep(300, 150, 150, hr = true)))
+        val p = ErgPlanner()
+        assertEquals(ErgCommand.Road(2f), p.next(on(running.copy(plan = hrPlan, stepIndex = 0)), 0))
+        assertEquals(ErgCommand.Release, p.next(on(running.copy(plan = hrPlan, stepIndex = 1)), 1))
+        assertNull(p.mode)
+    }
+
+    @Test fun `a slope is sent once, again when it changes`() {
+        val pacer = ErgSendPacer()
+        assertTrue(pacer.due(ErgCommand.Road(4f), 0))
+        assertFalse(pacer.due(ErgCommand.Road(4f), 5_000))
+        assertTrue(pacer.due(ErgCommand.Road(6f), 6_000))
+        assertTrue(pacer.due(ErgCommand.Resist(30), 6_500))
     }
 
     @Test fun `paused and before START there is no lead, the When paused watts`() {

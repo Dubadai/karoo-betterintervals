@@ -158,6 +158,7 @@ class ErgController(
                 is ErgCommand.Target -> trainer.setTarget(send.watts)
                 ErgCommand.Release -> trainer.release()
                 is ErgCommand.Resist -> trainer.resistance(send.pct)
+                is ErgCommand.Road -> trainer.road(send.gradePct)
             }
         }
         val status = if (st.ergOffThisRide) ErgStatus.OFF else when (trainer.link.value) {
@@ -169,7 +170,8 @@ class ErgController(
             ErgLink.LOST -> ErgStatus.LOST
             ErgLink.CONNECTING, ErgLink.OFF -> ErgStatus.CONNECTING
         }
-        workout.setErg(status, (cmd as? ErgCommand.Target)?.watts)
+        // A tagged or freeride step: the mark shows the trainer's mode ("ROAD 4%", "RES 30%") instead of "ERG"
+        workout.setErg(status, (cmd as? ErgCommand.Target)?.watts, planner.mode?.takeIf { status == ErgStatus.FREE }?.mark)
         logTick(st, cmd, send, status)
     }
 
@@ -179,7 +181,7 @@ class ErgController(
      */
     private fun logTick(st: ScreenState, cmd: ErgCommand, send: ErgCommand, status: ErgStatus) {
         val now = System.currentTimeMillis()
-        val plan = (cmd as? ErgCommand.Target)?.watts?.toString() ?: "release"
+        val plan = (cmd as? ErgCommand.Target)?.watts?.toString() ?: planner.mode?.mark?.replace(' ', '_') ?: "release"
         val key = "$status $plan ${st.stepIndex} ${st.paused || st.workoutPaused} ${trainer.link.value}"
         if (key == logKey && now - logAtMs < LOG_EVERY_MS) return
         logKey = key; logAtMs = now

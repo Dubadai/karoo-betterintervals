@@ -43,6 +43,15 @@ class FecBleTest {
         assertEquals(0, xor(m))
     }
 
+    @Test fun `a slope is page 51 in hundredths of a percent from minus 200`() {
+        val m = FecBle.road(4f)
+        // 204 % → 20400 = 0x4FB0
+        assertArrayEquals(hex("A4 09 4F 05 33 FF FF FF FF B0 4F 50"), m.copyOf(12))
+        assertEquals(0, xor(m))
+        assertArrayEquals(FecBle.flatRoad(), FecBle.road(0f))
+        assertEquals(0x4D, FecBle.road(-2.5f)[10].toInt() and 0xFF) // 197.5 % → 19750 = 0x4D26
+    }
+
     @Test fun `reads the trainer's watts from page 25`() {
         // Page 25: event 7, cadence 90, accumulated power, instantaneous power 0x123 = 291 W, status.
         val page = hex("A4 09 4E 05 19 07 5A 10 27 23 31 20 00")

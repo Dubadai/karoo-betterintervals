@@ -24,6 +24,11 @@
     <string name="free_target">Free</string>
     <string name="freeride">Freeride</string>
     <string name="freeride_detail">ERG off · flat road, ride it on the gears</string>
+    <!-- A step's own trainer mode, from a tag in its intervals.icu text ("#ROAD 4#", "#RES 30#") -->
+    <string name="step_mode_detail">ERG off · %1$s</string>
+    <string name="mode_road_flat">flat road</string>
+    <string name="mode_road">road %1$s %%</string>
+    <string name="mode_res">resistance %1$d %%</string>
     <string name="step_summary_ramp">%1$s · %2$d-%3$d W</string>
     <!-- A heart-rate step in Next up: bpm, or % of LTHR (tap the Target tile) -->
     <string name="step_summary_bpm">%1$s · %2$d bpm</string>
@@ -119,6 +124,7 @@
     <string name="erg_card_ready">%1$s · ERG READY</string>
     <string name="erg_card_on">%1$s · ERG on</string>
     <string name="erg_card_free">%1$s · free on this heart-rate step</string>
+    <string name="erg_card_mode">%1$s · %2$s on this step</string>
     <string name="erg_card_connecting">Connecting to the trainer…</string>
     <string name="erg_card_lost">Can\'t reach the trainer. Trying again…</string>
     <string name="erg_card_off">Free ride</string>

@@ -913,15 +913,17 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
 
     /**
      * The ERG mark first in the top row (docs/design/indoor-erg/erg-top-row): a dot and "ERG", no
-     * background. Green dot: the trainer follows the workout; grey: connecting, free or off for this
-     * ride; amber: the trainer is lost. Null when ERG is off in Settings or the ride isn't indoors.
+     * background. Green dot: the trainer follows the workout, in ERG or in the step's own mode
+     * ("ROAD 4%", "RES 30%" in place of "ERG"); grey: connecting, free or off for this ride; amber:
+     * the trainer is lost. Null when ERG is off in Settings or the ride isn't indoors.
      */
     private fun ergItem(s: ScreenState): TopRowArt.Item? {
         val erg = s.erg ?: return null
         val (dot, word) = when (erg) {
             ErgStatus.HOLDING -> R.color.karoo_success_green to "ERG"
             ErgStatus.READY -> R.color.karoo_success_green to "ERG READY"
-            ErgStatus.FREE -> R.color.erg_wait_fg to "ERG"
+            // The workout's own mode for this step (a sprint, a tagged step): green, the trainer follows the workout
+            ErgStatus.FREE -> if (s.ergMode != null) R.color.karoo_success_green to s.ergMode else R.color.erg_wait_fg to "ERG"
             ErgStatus.CONNECTING -> R.color.erg_wait_fg to "ERG …"
             ErgStatus.LOST -> R.color.erg_warn_fg to "ERG ✕"
             ErgStatus.OFF -> R.color.erg_wait_fg to "ERG off"

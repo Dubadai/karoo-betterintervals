@@ -70,7 +70,7 @@ class ErgTrainer(context: Context) : TrainerLink {
     private var pending: Int? = null
     /** How we talk to the connected trainer: FE-C over Bluetooth instead of FTMS. */
     private var fec = false
-    /** Holding a Resistance level (a freeride step over FE-C): released like ERG. */
+    /** Holding a Resistance level or a slope (a freeride or tagged step over FE-C): released like ERG. */
     private var resisting = false
 
     /**
@@ -121,6 +121,18 @@ class ErgTrainer(context: Context) : TrainerLink {
         }
     }
 
+    /** FE-C: page 51 at [gradePct] %; FTMS trainers get the hand-back (no simulation over FTMS yet). */
+    override fun road(gradePct: Float) {
+        if (!fec) return release()
+        main.post {
+            pending = null
+            controlled = false
+            resisting = true
+            Timber.i("ERG: road %.1f %% (FE-C)", gradePct)
+            writeCmd(FecBle.road(gradePct))
+        }
+    }
+
     /** FTMS asks for control and waits for the answer; FE-C has no such step. */
     private fun requestControl() {
         if (!fec) return writeCp(byteArrayOf(OP_REQUEST_CONTROL))
@@ -138,7 +150,7 @@ class ErgTrainer(context: Context) : TrainerLink {
         pending = null
         stopScan()
         gatt?.let { g ->
-            if (controlled) {
+            if (controlled || resisting) {
                 // Best effort: the reset goes out before the disconnect when the link is up.
                 commandChar(g)?.let { c ->
                     c.writeType = writeTypeOf(c)
