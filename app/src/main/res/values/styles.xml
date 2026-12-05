@@ -7,4 +7,15 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:colorAccent">@color/land</item>
     </style>
+
+    <!-- The plan sheet over the ride: see-through, so the ride shows above the sheet (it dims and
+         slides itself). -->
+    <style name="PlanSheetTheme" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
 </resources>

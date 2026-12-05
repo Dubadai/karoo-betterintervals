@@ -111,4 +111,6 @@
     <color name="erg_wait_fg">#FF6E6E6E</color>
     <color name="erg_warn_bg">#FFFBE0B0</color>
     <color name="erg_warn_fg">#FF8A5300</color>
+    <!-- The plan sheet over the ride: white, like the Settings pages -->
+    <color name="plan_sheet_bg">#FFFFFFFF</color>
 </resources>

@@ -135,6 +135,15 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         )
     }
 
+    private val planIntent: PendingIntent by lazy {
+        PendingIntent.getActivity(
+            context,
+            31,
+            Intent(context, PlanSheetActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
     fun render(s: ScreenState): RemoteViews {
         useAppearance(s.appearance)
         val plan = s.plan ?: return renderFree(s)
@@ -314,6 +323,8 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         v.setInt(R.id.btn_pause_icon, "setImageAlpha", ICON_ALPHA)
         v.setOnClickPendingIntent(R.id.btn_pause, pauseIntent)
         v.setOnClickPendingIntent(R.id.btn_resume, pauseIntent)
+        // The interval line opens the whole plan, sliding up over the ride (PlanSheetActivity)
+        v.setOnClickPendingIntent(R.id.interval_row, planIntent)
 
         // Interval number, or a yellow box while paused, or "Workout complete"
         if (ridePaused || s.workoutPaused) {
@@ -606,6 +617,7 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         }
         v.setTextViewText(R.id.ready_name, plan.name)
         v.setTextViewText(R.id.ready_total, formatClock(plan.totalSec))
+        v.setOnClickPendingIntent(R.id.ready_row, planIntent)
 
         // Start countdown (5 s): the button counts down too (the seconds above TAP TO CANCEL, filling
         // with its darker colour) and a tap on it cancels. The First up box becomes the usual jump

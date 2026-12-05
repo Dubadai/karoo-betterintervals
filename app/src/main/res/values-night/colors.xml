@@ -98,4 +98,6 @@
     <color name="erg_wait_fg">#FFA0A0A0</color>
     <color name="erg_warn_bg">#FF4A3510</color>
     <color name="erg_warn_fg">#FFF2B54A</color>
+    <!-- The plan sheet over the ride: a shade above the black ride, so its edge shows -->
+    <color name="plan_sheet_bg">#FF1A1A1A</color>
 </resources>
