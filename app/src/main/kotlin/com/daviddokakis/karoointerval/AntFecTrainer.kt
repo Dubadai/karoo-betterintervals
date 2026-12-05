@@ -50,8 +50,6 @@ class AntFecTrainer(context: Context) : TrainerLink {
         val cadence: Int?,
         val speedMps: Double?,
         val atMs: Long,
-        /** The trainer's own distance count in metres since the connection opened, if it keeps one. */
-        val distanceM: Long? = null,
     )
 
     /** The sensor side: connection changes and readings. Called on the link's thread. */
@@ -86,7 +84,6 @@ class AntFecTrainer(context: Context) : TrainerLink {
     private var retryMs = RETRY_MIN_MS
     private var cadence: Int? = null
     private var speedMps: Double? = null
-    private var distanceM: Long? = null
     /** The rider's weight to tell the trainer, and what it has (null: not yet on this connection). */
     private var weightKg: BigDecimal? = null
     private var weightSent: BigDecimal? = null
@@ -221,11 +218,10 @@ class AntFecTrainer(context: Context) : TrainerLink {
         result.trainerMethods.subscribeRawTrainerDataEvent { _, _, _, cad, power, _ ->
             h.post { if (gen == generation) onTrainerData(power, cad) }
         }
-        result.subscribeGeneralFitnessEquipmentDataEvent { _, _, _, distance, speed, _, _, _ ->
+        result.subscribeGeneralFitnessEquipmentDataEvent { _, _, _, _, speed, _, _, _ ->
             h.post {
                 if (gen != generation) return@post
                 speedMps = speed?.toDouble()?.takeIf { it >= 0 }
-                distanceM = distance.takeIf { it >= 0 }
             }
         }
         result.subscribeManufacturerIdentificationEvent { _, _, _, maker, model ->
@@ -242,7 +238,7 @@ class AntFecTrainer(context: Context) : TrainerLink {
         val now = System.currentTimeMillis()
         if (power >= 0) { watts = power; wattsAtMs = now }
         cadence = cad.takeIf { it in 0..254 }
-        listener?.onReading(Reading(watts, cadence, speedMps, now, distanceM))
+        listener?.onReading(Reading(watts, cadence, speedMps, now))
     }
 
     private fun onState(state: DeviceState) {
@@ -378,7 +374,7 @@ class AntFecTrainer(context: Context) : TrainerLink {
         generation++
         val old = handle
         handle = null; pcc = null; sent = null; busySinceMs = 0L; nextOkAtMs = 0L
-        watts = null; cadence = null; speedMps = null; distanceM = null
+        watts = null; cadence = null; speedMps = null
         h.removeCallbacks(flushLater)
         if (old != null) h.postDelayed({ runCatching { old.close() } }, delayMs)
     }

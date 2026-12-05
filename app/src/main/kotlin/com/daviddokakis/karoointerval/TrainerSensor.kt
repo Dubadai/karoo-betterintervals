@@ -119,7 +119,7 @@ class TrainerSensor(
                     r.cadence?.let { emitter.onNext(point(DataType.Source.CADENCE, DataType.Field.CADENCE, it.toDouble(), uid)) }
                     r.speedMps?.let { emitter.onNext(point(DataType.Source.SPEED, DataType.Field.SPEED, it, uid)) }
                     // Speed alone doesn't add up the ride's distance: the Karoo wants the metres since the last reading.
-                    val metres = steps.next(r.distanceM, r.speedMps, now)
+                    val metres = steps.next(r.speedMps, now)
                     if (metres > 0) emitter.onNext(point(DISTANCE_STEP, DataType.Field.DISTANCE, metres, uid))
                 } else {
                     steps.reset()
@@ -173,53 +173,36 @@ class TrainerSensor(
 }
 
 /**
- * The ride distance the sensor hands the Karoo, a step per reading: the trainer's own distance
- * count when it keeps one (FE-C trainers do), else speed × time. No step for the first reading,
- * after a gap or when the count goes back (the trainer or the connection restarted), so a dropout
- * never adds a jump.
+ * The ride distance the sensor hands the Karoo, a step per reading: the trainer's speed × the time
+ * since the last reading. No step for the first reading or after a gap, so a dropout never adds a
+ * jump.
  *
- * The count moves in jumps, not every reading (the original Tacx NEO's about every 10 s, ~100 m at
- * 35 km/h), so a jump is judged against the time since the count last moved, not since the last
- * reading: judged per reading, most were taken for glitches and a 45 min ride came out 3.6 km.
+ * Not the trainer's own distance count: through the ANT+ plugin the original Tacx NEO's count
+ * stalls for 10–15 s at a time and never makes it up, the more the faster the rider (5 Dec, 75 min
+ * at 34 km/h: 25.3 km counted against 41.9 km by speed; 3 Dec at 21 km/h: 92 %). The speed is what
+ * the Karoo shows and averages, so the distance now agrees with it.
  */
 class DistanceSteps {
-    /** The trainer's count when it last moved, and when that was. */
-    private var lastM: Long? = null
-    private var movedAtMs: Long? = null
     private var lastAtMs: Long? = null
 
     /** Metres since the previous reading. */
-    fun next(distanceM: Long?, speedMps: Double?, nowMs: Long): Double {
+    fun next(speedMps: Double?, nowMs: Long): Double {
         val prevAtMs = lastAtMs
         lastAtMs = nowMs
-        val sec = if (prevAtMs == null) 0.0 else (nowMs - prevAtMs) / 1000.0
-        if (prevAtMs == null || sec <= 0 || sec > MAX_GAP_S) {
-            // First reading, or after a gap: start again from here
-            lastM = distanceM; movedAtMs = nowMs
-            return 0.0
-        }
-        if (distanceM == null) {
-            lastM = null
-            return (speedMps ?: 0.0).coerceIn(0.0, MAX_MPS) * sec
-        }
-        val prevM = lastM
-        if (prevM == null) { lastM = distanceM; movedAtMs = nowMs; return 0.0 }
-        if (distanceM == prevM) return 0.0
-        val since = (nowMs - (movedAtMs ?: prevAtMs)) / 1000.0
-        val metres = (distanceM - prevM).toDouble()
-        lastM = distanceM; movedAtMs = nowMs
-        return if (metres > 0 && metres <= MAX_MPS * since) metres else 0.0
+        if (prevAtMs == null) return 0.0
+        val sec = (nowMs - prevAtMs) / 1000.0
+        // After a gap: start again from here
+        if (sec <= 0 || sec > MAX_GAP_S) return 0.0
+        return (speedMps ?: 0.0).coerceIn(0.0, MAX_MPS) * sec
     }
 
     fun reset() {
-        lastM = null
-        movedAtMs = null
         lastAtMs = null
     }
 
     companion object {
         private const val MAX_GAP_S = 3.0
-        /** 108 km/h: anything faster between two readings is a glitch. */
+        /** 108 km/h: anything faster is a glitch. */
         private const val MAX_MPS = 30.0
     }
 }
