@@ -66,6 +66,11 @@
     <string name="tiles_tonal">Tonal</string>
     <string name="tiles_outline">Outline</string>
     <string name="tiles_help">How Lap avg, Target and Heart rate sit on the workout screen: a grey fill, or a thin border like Next up.</string>
+    <string name="tiles_centred">Centre labels and numbers</string>
+    <string name="tiles_centred_help">The two tiles under the watts show their label and number in the middle. Off: on the right, like the Karoo\'s own fields.</string>
+    <string name="hr_zone_top">Heart rate in its zone colour</string>
+    <string name="hr_zone_top_help">The number sits on its heart rate zone\'s colour, like the Karoo\'s HR field with Zone Color on. Zones from your Karoo rider profile.</string>
+    <string name="hr_zone_top_no_zones">No heart rate zones from your Karoo rider profile yet, so the number stays plain.</string>
     <string name="power_smoothing">Power</string>
     <!-- Indoor ERG (docs/design/indoor-erg) -->
     <string name="erg_heading">Trainer (indoors)</string>
@@ -107,6 +112,13 @@
     <string name="lap_cadence">Lap cad</string>
     <string name="cadence_smoothing">Cadence</string>
     <string name="cadence_smoothing_help">The cadence: instant, or averaged over 3, 5 or 10 seconds.</string>
+    <!-- Settings › Cadence: the cadence tile on a step with a cadence target -->
+    <string name="cadence_target">On a cadence target</string>
+    <string name="cadence_target_help">When a step has a cadence target (\"90rpm\" or \"85-95rpm\" in intervals.icu), the cadence tile shows it after its label and turns blue under it, green on it, red over it. One number counts as on target within this many rpm either side; a range as written.</string>
+    <string name="cadence_tolerance_rpm">±%1$d</string>
+    <string name="cadence_colours_number">Number</string>
+    <string name="cadence_colours_tile">Tile</string>
+    <string name="cadence_colours_both">Both</string>
     <string name="example_description">Example of the workout screen with these settings: interval 4 of 10 at 280 watts.</string>
     <string name="start_workout">Start workout</string>
     <string name="first_up">First up</string>

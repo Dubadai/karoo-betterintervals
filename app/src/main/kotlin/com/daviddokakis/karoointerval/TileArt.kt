@@ -23,6 +23,8 @@ import kotlin.math.roundToInt
  * - Number: Relative, −0.04, auto-sized so its line fits the tile less 34 px and its width less
  *   2 × 8 px, its ink right-aligned 9 px in (like the label), the digits' ink 12 px above the bottom. Calibrated on a native
  *   236 × 140 field: 64 px digits, 24 px under the label.
+ * - Centred (Settings › Tiles › Centre labels and numbers): the icons and label as one line, and
+ *   the number (with a jump's landing), each centred in the tile; sizes and heights as above.
  */
 object TileArt {
     /** A drawable icon (the top row's, [TopRowArt]). */
@@ -43,6 +45,8 @@ object TileArt {
         landing: String? = null, arrowColor: Int = 0,
         /** The Karoo's empty state ("No Sensor", "Searching…") instead of the number. */
         empty: String? = null,
+        /** Header and number centred in the tile instead of the Karoo's right alignment. */
+        centred: Boolean = false,
     ): Bitmap {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(1), h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -52,20 +56,34 @@ object TileArt {
         val baseline = capsTop + caps
 
         val box = KarooType.headerIconBoxPx(KarooType.headerCapsPx(tileH)) * k
-        var x = KarooType.HEADER_ICON_LEFT_PX * k
         val glyphPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        val labelPaint = KarooType.labelPaint(caps.roundToInt()).apply { color = labelColor }
+        val inset = KarooType.HEADER_RIGHT_INSET_PX * k
+        val iconsW = if (icons.isEmpty()) 0f else icons.size * box + (icons.size - 1) * 4 * k
+        // Centred: icons, a gap and the label as one line in the middle (the label shrinks only if
+        // the line wouldn't fit between the insets); else icons from the left, label on the right
+        val iconGap = if (icons.isEmpty()) 0f else 8 * k
+        var x: Float
+        val right: Float
+        if (centred) {
+            val room = w - 2 * inset - iconsW - iconGap
+            val lw = labelPaint.measureText(label)
+            if (lw > room && room > 0) labelPaint.textSize *= room / lw
+            val line = iconsW + iconGap + labelPaint.measureText(label)
+            x = (w - line) / 2f
+            right = x + line
+        } else {
+            x = KarooType.HEADER_ICON_LEFT_PX * k
+            right = w - inset
+            val room = right - (x + iconsW + if (icons.isEmpty()) 0f else 4 * k)
+            val lw = labelPaint.measureText(label)
+            if (lw > room && room > 0) labelPaint.textSize *= room / lw
+        }
         for (g in icons) {
             glyphPaint.color = g.color
             KarooType.drawGlyph(c, g.path, x, baseline, box, glyphPaint)
             x += box + 4 * k
         }
-
-        // Label, shrunk only if it would run into the icons
-        val labelPaint = KarooType.labelPaint(caps.roundToInt()).apply { color = labelColor }
-        val right = w - KarooType.HEADER_RIGHT_INSET_PX * k
-        val room = right - x
-        val lw = labelPaint.measureText(label)
-        if (lw > room && room > 0) labelPaint.textSize *= room / lw
         c.drawText(label, right, baseline, labelPaint)
 
         if (empty != null) {
@@ -100,8 +118,11 @@ object TileArt {
         val textW = valuePaint.measureText(value)
         val inkRightGap = textW - textInk.right
         val valueBase = h - 12 * k - ink.bottom
+        // Where the number's ink ends: 9 px in from the right, or (centred) so the number and a
+        // landing sit in the middle together
+        val inkRight = if (centred) (w - (textInk.width() + landingW)) / 2f + textInk.width() else w - 9 * k - landingW
         if (landing != null) {
-            var lx = w - 9 * k - landingW + 8 * k
+            var lx = inkRight + 8 * k
             // The arrow in the number's colour, its middle on the middle of the small digits
             arrowPaint.color = valueColor
             val ab = Rect(); arrowPaint.getTextBounds("→", 0, 1, ab)
@@ -111,7 +132,7 @@ object TileArt {
             lx += arrowPaint.measureText("→\u2009")
             c.drawText(landing, lx, valueBase, landPaint)
         }
-        c.drawText(value, w - 9 * k - landingW + inkRightGap, valueBase, valuePaint)
+        c.drawText(value, inkRight + inkRightGap, valueBase, valuePaint)
         return bmp
     }
 }
@@ -122,10 +143,15 @@ object TileArt {
  * font's own spacing, as heavy as the Karoo's header (a thin outline, 2.8 % of the size), each icon
  * 1.05 × the size wide with its top 0.9 × the size above the baseline, 0.3 × the size before the
  * number. Two values sit 0.9 × the size apart. A jump's landing target ("→ 250") follows the first.
+ * A value with a [Item.zone] colour sits on a patch of it in black (heart rate in its zone, as the
+ * Karoo's HR field with Zone Color on): 1.32 × the size tall, 0.32 × the size round and either side.
  */
 object TopRowArt {
-    /** [heart]: the red Karoo heart (KarooType.drawRedHeart, redHeartBox) instead of [icon]'s drawable, as BigWatts. */
-    class Item(val icon: TileArt.Icon, val text: String, val heart: Boolean = false)
+    /**
+     * [heart]: the red Karoo heart (KarooType.drawRedHeart, redHeartBox) instead of [icon]'s drawable, as BigWatts.
+     * [zone]: a colour (ARGB) to put behind the value, which is then drawn in black.
+     */
+    class Item(val icon: TileArt.Icon, val text: String, val heart: Boolean = false, val zone: Int? = null)
 
     private var c0: Canvas? = null
 
@@ -148,7 +174,8 @@ object TopRowArt {
         val gap = iconGap?.let { it * sizePx } ?: KarooType.heartGap(sizePx)
         val between = sizePx * 0.9f
         val landW = landing?.let { gap + arrow.measureText("→\u2009") + small.measureText(it) } ?: 0f
-        val widths = items.mapIndexed { i, it -> iw + gap + measure(it.text) + (if (i == 0) landW else 0f) }
+        val pad = sizePx * 0.32f
+        val widths = items.mapIndexed { i, it -> iw + gap + measure(it.text) + (if (it.zone != null) 2 * pad else 0f) + (if (i == 0) landW else 0f) }
         val w = (widths.sum() + between * (items.size - 1)).toInt().coerceAtLeast(1) + 2
         val bmp = Bitmap.createBitmap(w, h.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -169,7 +196,19 @@ object TopRowArt {
                 }
             }
             x += iw + gap
-            drawWords(it.text, x, baseline)
+            if (it.zone != null) {
+                // The zone patch, centred on the digits, and the value on it in black
+                val ph = minOf(h - 2f, sizePx * 1.32f)
+                val mid = baseline - digits.height() / 2f
+                val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = it.zone }
+                c.drawRoundRect(x, mid - ph / 2, x + measure(it.text) + 2 * pad, mid + ph / 2, pad, pad, fill)
+                text.color = ContextCompat.getColor(context, R.color.karoo_hr_text)
+                drawWords(it.text, x + pad, baseline)
+                text.color = ink
+                x += 2 * pad
+            } else {
+                drawWords(it.text, x, baseline)
+            }
             x += measure(it.text)
             if (i == 0 && landing != null) {
                 x += gap

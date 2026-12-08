@@ -27,8 +27,21 @@ data class PlanStep(
     val pctUnit: String? = null,
     val pctLow: Int? = null,
     val pctHigh: Int? = null,
+    /** The step's cadence target in rpm (intervals.icu "90rpm" or "85-95rpm"): one number has both ends the same. */
+    val cadLow: Int? = null,
+    val cadHigh: Int? = null,
 ) {
     val avgWatts: Int get() = (startWatts + endWatts) / 2
+
+    /**
+     * The cadence that counts as on target: a written range as it is, one number ±[tolerance] rpm
+     * (Settings › Cadence, [CADENCE_TOLERANCE] at first). Null without a cadence target.
+     */
+    fun cadenceRange(tolerance: Int = CADENCE_TOLERANCE): IntRange? {
+        val lo = cadLow ?: cadHigh ?: return null
+        val hi = cadHigh ?: lo
+        return if (lo == hi) (lo - tolerance)..(hi + tolerance) else minOf(lo, hi)..maxOf(lo, hi)
+    }
     val isRamp: Boolean get() = ramp && startWatts != endWatts
 
     /** Target at [elapsedSec] into the step. */
@@ -65,6 +78,8 @@ data class PlanStep(
         /** Same idea as intervals.icu's default power range for outdoor workouts. */
         const val POWER_TOLERANCE = 0.12
         const val HR_TOLERANCE = 0.03
+        /** One cadence number: on target within this many rpm either side. */
+        const val CADENCE_TOLERANCE = 4
     }
 }
 

@@ -238,14 +238,14 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         listOf(R.id.top1_icon, R.id.top1, R.id.top2_icon, R.id.top2, R.id.target_next_top).forEach { v.setViewVisibility(it, View.GONE) }
         // No ERG here (docs/design/indoor-ride-notes): it shows on the start screen and the Workouts page
         val topItems = tops.map {
-            TopRowArt.Item(topIcon(s, it, onTint), itemValue(s, it, inTile = false, gaugeMode = gaugeMode), heart = it == TopRow.HEART_RATE && !s.hrStep)
+            TopRowArt.Item(topIcon(s, it, onTint), itemValue(s, it, inTile = false, gaugeMode = gaugeMode), heart = it == TopRow.HEART_RATE && !s.hrStep, zone = topZone(s, it))
         }
         // No tap on the top row: it switched ERG off by accident mid-ride (2026-11-11). ERG for
         // this ride is switched on the Workouts page.
         val topLanding = s.landStep?.takeIf { tops.firstOrNull() == TopRow.TARGET && s.erg == null }?.targetAt(0)?.toString()
         v.setViewVisibility(R.id.top_img, if (topItems.isEmpty()) View.INVISIBLE else View.VISIBLE)
         if (topItems.isNotEmpty()) {
-            v.setImageViewBitmap(R.id.top_img, TopRowArt.draw(res, topItems, TOP_ROW_PX * density / 1.875f * scale, (40 * density).roundToInt(), color(R.color.text), topLanding, iconGap = TOP_ICON_GAP))
+            v.setImageViewBitmap(R.id.top_img, topRowFitted(topItems, topLanding))
             v.setContentDescription(R.id.top_img, topItems.joinToString(", ") { it.text })
         }
 
@@ -271,12 +271,18 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
                     else -> null
                 },
             )
+            // Cadence on a step with a cadence target: the tile in the power range's colours
+            // (blue under, green on, red over) and its target after the label
+            val cad = if (show.item == TileItem.CADENCE) cadenceState(s) else null
+            if (cad != null && s.cadenceColours.tile) setBg(v, container, cad.first)
             tileArt(
                 v, img, hide, tileW, 75 * density,
                 show.icons,
-                show.label, show.value, ink,
+                cad?.let { "${show.label} ${cadenceTarget(s)}" } ?: show.label, show.value, ink,
                 landing = landing?.takeIf { show.item == TileItem.TARGET },
                 empty = show.empty,
+                centred = s.tilesCentred,
+                valueInk = cad?.second?.takeIf { s.cadenceColours.number }?.let(::color) ?: ink,
             )
         }
         tile(R.id.lap_tile, R.id.lap_tile_img, listOf(R.id.icon_lap, R.id.icon_bolt, R.id.lap_avg_label, R.id.lap_avg), leftItems, leftShow, lapNpToggleIntent)
@@ -465,6 +471,28 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
     private enum class RangeState { UNDER, IN, OVER }
 
     /**
+     * The cadence tile's background and number colour while the step has a cadence target and
+     * cadence comes in: the power range's (under, on, over). Null otherwise.
+     */
+    private fun cadenceState(s: ScreenState): Pair<Int, Int>? {
+        val range = s.cadenceRange ?: return null
+        val rpm = s.cadence ?: return null
+        return when {
+            rpm < range.first -> R.drawable.bg_cad_under to R.color.watts_under
+            rpm > range.last -> R.drawable.bg_cad_over to R.color.watts_over
+            else -> R.drawable.bg_cad_in to R.color.watts_in_range
+        }
+    }
+
+    /** The step's cadence target for the tile's label: "90" (one number) or "85-95". */
+    private fun cadenceTarget(s: ScreenState): String {
+        val st = s.currentStep ?: return ""
+        val lo = st.cadLow ?: st.cadHigh ?: return ""
+        val hi = st.cadHigh ?: lo
+        return if (lo == hi) "$lo" else "$lo-$hi"
+    }
+
+    /**
      * Where 3 s power sits against the target range, or null when the colours shouldn't show:
      * workout or ride paused, workout finished, or no power or target.
      */
@@ -567,20 +595,22 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         val wattsItem = if (wattsUp) TopRowArt.Item(TileArt.Icon(R.drawable.ic_bolt_filled, color(R.color.karoo_success_green)), s.powerShown?.toString() ?: "--") else null
         // ERG first, as on the workout screen: "● ERG READY" once the trainer is connected.
         val topItems = listOfNotNull(ergItem(s), wattsItem) + tops.map {
-            TopRowArt.Item(topIcon(s, it, onTint = false), itemValue(s, it, inTile = false, gaugeMode = true), heart = it == TopRow.HEART_RATE && !s.hrStep)
+            TopRowArt.Item(topIcon(s, it, onTint = false), itemValue(s, it, inTile = false, gaugeMode = true), heart = it == TopRow.HEART_RATE && !s.hrStep, zone = topZone(s, it))
         }
         // With the watts in it (indoor start) the row must fit between the gear and the edge: it may
         // shrink, never below the smallest text (24 px on the Karoo), else ERG READY becomes ERG.
         val rowH = (40 * density).roundToInt()
         val k = density / 1.875f
         val avail = config.viewSize.first - 2 * 62 * k
-        var rowSize = TOP_ROW_PX * k * scale
+        var rowSize = TOP_ROW_BIG_PX * k * scale
         var row = TopRowArt.draw(res, topItems, rowSize, rowH, color(R.color.text), iconGap = if (wattsItem != null) INDOOR_ICON_GAP else null)
+        // Without the watts: the row's own size, down to the old 34 px if two wide values don't fit
+        if (wattsItem == null) while (row.width > avail && rowSize > TOP_ROW_PX * k * scale) { rowSize -= k; row = TopRowArt.draw(res, topItems, rowSize, rowH, color(R.color.text)) }
         if (wattsItem != null) {
             while (row.width > avail && rowSize > 24 * k) { rowSize -= k; row = TopRowArt.draw(res, topItems, rowSize, rowH, color(R.color.text), iconGap = if (wattsItem != null) INDOOR_ICON_GAP else null) }
             if (row.width > avail) {
-                val shortItems = topItems.map { if (it.text == "ERG READY") TopRowArt.Item(it.icon, "ERG", it.heart) else it }
-                rowSize = TOP_ROW_PX * k * scale
+                val shortItems = topItems.map { if (it.text == "ERG READY") TopRowArt.Item(it.icon, "ERG", it.heart, it.zone) else it }
+                rowSize = TOP_ROW_BIG_PX * k * scale
                 row = TopRowArt.draw(res, shortItems, rowSize, rowH, color(R.color.text), iconGap = INDOOR_ICON_GAP)
                 while (row.width > avail && rowSize > 24 * k) { rowSize -= k; row = TopRowArt.draw(res, shortItems, rowSize, rowH, color(R.color.text), iconGap = INDOOR_ICON_GAP) }
             }
@@ -868,6 +898,27 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         }
     }
 
+    /** The zone colour (ARGB) behind a top-row value: heart rate's, when its zone is known and the setting is on. */
+    private fun topZone(s: ScreenState, item: TopRow): Int? =
+        if (item == TopRow.HEART_RATE) s.topHrZoneColor?.let { color(it) } else null
+
+    /**
+     * The workout screen's top row at [TOP_ROW_BIG_PX], a pixel smaller at a time (down to
+     * [TOP_ROW_PX]) until it fits between the gear and the pause button.
+     */
+    private fun topRowFitted(items: List<TopRowArt.Item>, landing: String?): android.graphics.Bitmap {
+        val k = density / 1.875f
+        val rowH = (40 * density).roundToInt()
+        val avail = config.viewSize.first - 2 * 62 * k
+        var size = TOP_ROW_BIG_PX * k * scale
+        var row = TopRowArt.draw(res, items, size, rowH, color(R.color.text), landing, iconGap = TOP_ICON_GAP)
+        while (row.width > avail && size > TOP_ROW_PX * k * scale) {
+            size -= k
+            row = TopRowArt.draw(res, items, size, rowH, color(R.color.text), landing, iconGap = TOP_ICON_GAP)
+        }
+        return row
+    }
+
     /**
      * A tile's header and number as one image (TileArt: the Karoo's own geometry, 1:1). The
      * tile's old icon, label and value views are hidden ([hide]); its background and tap stay.
@@ -875,9 +926,10 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
     private fun tileArt(
         v: RemoteViews, img: Int, hide: List<Int>, w: Float, h: Float, icons: List<TileArt.Glyph>, label: String, value: String,
         ink: Int = color(R.color.text), landing: String? = null, arrowColor: Int = 0, empty: String? = null,
+        centred: Boolean = false, valueInk: Int = ink,
     ) {
         val k = density / 1.875f
-        val bmp = TileArt.draw(res, w.roundToInt(), h.roundToInt(), k, icons, label.uppercase(), value, ink, ink, landing, arrowColor, empty)
+        val bmp = TileArt.draw(res, w.roundToInt(), h.roundToInt(), k, icons, label.uppercase(), value, ink, valueInk, landing, arrowColor, empty, centred)
         v.setImageViewBitmap(img, bmp)
         v.setContentDescription(img, "$label ${empty ?: value}")
         hide.forEach { v.setViewVisibility(it, View.GONE) }
@@ -1407,6 +1459,8 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         private const val CELL_VALUE_SP = 31f
         /** The top row's text size in Karoo 3 px: BigWatts' heart-rate line as measured on a Karoo (24 px digits). */
         private const val TOP_ROW_PX = 34f
+        /** The top row's size now (2026-12-02: heart rate a third bigger); back down to [TOP_ROW_PX] to fit two wide values. */
+        private const val TOP_ROW_BIG_PX = 44f
         /** The workout screen's top row: icons close to their numbers, like the indoor start's. */
         private const val TOP_ICON_GAP = INDOOR_ICON_GAP
         /** Height of the gauge's space on a full page without a route (measured), and how much a route takes. */

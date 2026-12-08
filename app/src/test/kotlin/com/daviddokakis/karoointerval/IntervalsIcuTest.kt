@@ -25,6 +25,23 @@ class IntervalsIcuTest {
         assertFalse(step.hr)
     }
 
+    @Test fun `a cadence target comes with its step, one number or a range`() {
+        val plan = IntervalsIcu.parseEvent(
+            event("""[{"duration": 30, "power": {"value": 120, "units": "%ftp"}, "_power": {"value": 348}, "cadence": {"value": 70, "units": "rpm"}},
+                      {"duration": 15, "power": {"value": 50, "units": "%ftp"}, "_power": {"value": 145}, "cadence": {"start": 85, "end": 95, "units": "rpm"}},
+                      {"duration": 60, "power": {"value": 50, "units": "%ftp"}, "_power": {"value": 145}}]"""),
+        )!!
+        assertEquals(listOf(66..74, 85..95, null), plan.steps.map { it.cadenceRange() })
+        assertEquals(listOf(67..73, 85..95, null), plan.steps.map { it.cadenceRange(3) }) // Settings: ±3
+        assertEquals(348, plan.steps[0].startWatts) // power as before
+        val running = ScreenState(plan = plan, stepIndex = 0, elapsedInStepSec = 5, notStarted = false)
+        assertEquals(66..74, running.cadenceRange)
+        assertNull(running.copy(workoutPaused = true).cadenceRange)
+        assertNull(running.copy(stepIndex = 2).cadenceRange)
+        assertEquals(65..75, running.copy(cadenceTolerance = 5).cadenceRange)
+        assertNull(running.copy(cadenceTolerance = 0).cadenceRange) // Settings: off
+    }
+
     @Test fun `power step without resolved values converts percent of FTP`() {
         val step = IntervalsIcu.parseEvent(event("""[{"duration": 60, "power": {"value": 50, "units": "%ftp"}}]"""))!!.steps.single()
         assertEquals(140, step.startWatts)
