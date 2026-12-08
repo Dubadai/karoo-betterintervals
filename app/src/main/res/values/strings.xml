@@ -22,6 +22,11 @@
     <!-- The plan sheet over the ride (a tap on the interval line) -->
     <string name="plan_close">Close the plan</string>
     <string name="plan_left">%1$s left</string>
+    <!-- A repeat set in the plan sheet: "× 8", "round 3 / 8" -->
+    <string name="plan_set_reps">× %1$d</string>
+    <string name="plan_set_round">round %1$d / %2$d</string>
+    <string name="plan_set_count">%1$d intervals</string>
+    <string name="plan_set_toggle">Show or hide the set\'s intervals</string>
     <string name="plan_where">Interval %1$d / %2$d · %3$s to go</string>
     <string name="plan_where_ready">%1$d intervals · %2$s</string>
     <string name="step_summary_ramp">%1$s · %2$d-%3$d W</string>
