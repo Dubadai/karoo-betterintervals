@@ -123,7 +123,7 @@ object GalleryFields {
                 st.copy(stepIndex = last, elapsedInStepSec = st.plan!!.steps[last].durationSec - 3, countdown = 3)
             }
             "paused" -> k.copy(workoutPaused = true)
-            "zoomed" -> k.copy(chartZoomed = true)
+            "zoomed" -> k.copy(chartZoom = ChartZoom.INTERVAL)
             "target-range" -> k.copy(targetShowsRange = true)
             "lap-np" -> k.copy(leftItems = listOf(TileItem.LAP_AVG, TileItem.LAP_NP), leftIndex = 1, lapNp = 289, targetShowsRange = true)
             "info" -> k.copy(infoOpen = true, calories = 742, live = WorkoutSummary(1707, 232, 251, 132, 90, maxPower = 318, calories = 412))

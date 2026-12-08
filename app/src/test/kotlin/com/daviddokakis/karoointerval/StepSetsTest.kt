@@ -24,6 +24,22 @@ class StepSetsTest {
         assertEquals(listOf(StepSet(1, 2, 3, null), StepSet(8, 2, 3, "Set 2")), sets)
     }
 
+    @Test fun aWorkoutKnowsItsSetsAndTheChartZoomsThroughThem() {
+        val event = org.json.JSONObject().put("id", 1).put("name", "30/15")
+            .put("workout_doc", org.json.JSONObject().put("ftp", 290).put("steps", steps("""[$warmup,{"reps":3,"steps":$pair},{"duration":180,"power":{"value":55,"units":"%ftp"}},{"reps":3,"steps":$pair},$cooldown]""")))
+        val plan = IntervalsIcu.parseEvent(event)!!
+        assertEquals(listOf(StepSet(1, 2, 3, null), StepSet(8, 2, 3, null)), plan.sets)
+        assertEquals(StepSet(1, 2, 3, null), plan.setOf(4))
+        assertEquals(null, plan.setOf(7)) // the easy block between the sets
+        // A tap: whole workout → its set → the interval → whole workout; outside a set, no set zoom
+        assertEquals(ChartZoom.SET, ChartZoom.WORKOUT.next(plan, 4))
+        assertEquals(ChartZoom.INTERVAL, ChartZoom.SET.next(plan, 4))
+        assertEquals(ChartZoom.WORKOUT, ChartZoom.INTERVAL.next(plan, 4))
+        assertEquals(ChartZoom.INTERVAL, ChartZoom.WORKOUT.next(plan, 7))
+        // A scaled workout keeps its sets
+        assertEquals(plan.sets, plan.scaled(90).sets)
+    }
+
     @Test fun aOneStepBlockIsNotASet() {
         assertEquals(emptyList<StepSet>(), stepSets(steps("""[$warmup,{"reps":1,"steps":[{"duration":60,"power":{"value":90,"units":"%ftp"}}]}]"""), 2))
     }

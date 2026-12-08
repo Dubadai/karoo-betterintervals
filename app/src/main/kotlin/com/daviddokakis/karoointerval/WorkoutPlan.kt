@@ -80,8 +80,13 @@ data class WorkoutPlan(
     val ftp: Int?,
     val lthr: Int? = null,
     val scalePct: Int = 100,
+    /** The workout's repeat blocks ("Set 1 13x"), as the plan runs them: [stepSets]. */
+    val sets: List<StepSet> = emptyList(),
 ) {
     val totalSec: Int = steps.sumOf { it.durationSec }
+
+    /** The repeat block plan step [index] is in, if any. */
+    fun setOf(index: Int): StepSet? = sets.firstOrNull { index in it }
     fun startSecOf(index: Int): Int = steps.take(index).sumOf { it.durationSec }
     val maxWatts: Int = steps.filter { !it.hr }.maxOfOrNull { maxOf(it.startWatts, it.endWatts) } ?: 0
 

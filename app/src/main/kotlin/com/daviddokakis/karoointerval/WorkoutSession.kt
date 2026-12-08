@@ -167,9 +167,9 @@ class WorkoutSession(
         }
     }
 
-    /** Tapping the chart toggles between the whole workout and a zoom on the current interval. */
+    /** Tapping the chart goes from the whole workout to the current set (if in one), the current interval, and back. */
     fun toggleChartZoom() {
-        scope.launch { _state.update { it.copy(chartZoomed = !it.chartZoomed) } }
+        scope.launch { _state.update { it.copy(chartZoom = it.chartZoom.next(it.plan, it.stepIndex)) } }
     }
 
     fun start() {
