@@ -12,7 +12,10 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -77,7 +80,7 @@ class PlanSheetActivity : AppearanceActivity() {
     private var closing = false
 
     /** One interval's row: the views that change as the workout runs. */
-    private class Row(val view: View, val time: TextView, val durationText: String)
+    private class Row(val view: View, val time: TextView, val durationText: String, val detail: TextView, val detailText: String)
 
     /** A repeat set's header and the rows it folds away. */
     private class SetView(
@@ -89,6 +92,9 @@ class PlanSheetActivity : AppearanceActivity() {
         val pattern: String,
         val time: TextView,
         val total: String,
+        /** The round's hardest intervals across the set: its summary's power. */
+        val work: List<Int>,
+        val workName: String,
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -207,6 +213,7 @@ class PlanSheetActivity : AppearanceActivity() {
         }
         rows = plan.steps.mapIndexed { i, st ->
             val (name, watts, detail) = described[i]
+            lateinit var detailView: TextView
             val duration = formatClock(st.durationSec)
             val time = text(duration, 14f, R.color.settings_help).apply { gravity = Gravity.END }
             val view = row(
@@ -214,10 +221,10 @@ class PlanSheetActivity : AppearanceActivity() {
                 text("${i + 1}", 13f, R.color.settings_help).apply { gravity = Gravity.END },
                 // A long name wraps to a second line rather than losing its end next to a wide target
                 line(text(name, 15f, R.color.settings_title, medium = true), text(watts, 15f, R.color.settings_title, bold = true), lines = 2),
-                line(text(detail, 12f, R.color.settings_help), time),
+                line(text(detail, 12f, R.color.settings_help).also { detailView = it }, time),
             )
             attachHold(view, i, onTap = null)
-            Row(view, time, duration)
+            Row(view, time, duration, detailView, detail)
         }
         val built = mutableListOf<SetView>()
         var i = 0
@@ -251,7 +258,8 @@ class PlanSheetActivity : AppearanceActivity() {
                 line(text(name, 15f, R.color.settings_title, medium = true), text(getString(R.string.plan_set_reps, set.reps), 15f, R.color.settings_title, bold = true), lines = 2),
                 line(detail, time),
             ).apply { contentDescription = getString(R.string.plan_set_toggle) }
-            val sv = SetView(set, header, chevron, body, detail, pattern, time, total)
+            val work = (set.first..set.last).filter { plan.steps[it].avgWatts == plan.steps[hardest].avgWatts }
+            val sv = SetView(set, header, chevron, body, detail, pattern, time, total, work, described[hardest].first)
             // A tap opens or folds the set; holding it chooses its first interval
             attachHold(header, set.first) {
                 userOpen[set.first] = body.visibility != View.VISIBLE
@@ -307,9 +315,14 @@ class PlanSheetActivity : AppearanceActivity() {
         val current = if (s.finished) rows.size else s.stepIndex
         val running = !s.notStarted && !s.finished
         val chosen = s.selectTarget?.takeIf { running }
+        val averages = IntervalExtension.session?.stepAverages?.all()
         rows.forEachIndexed { i, row ->
             val now = i == current && running
-            row.view.alpha = if (i < current && i != chosen) DONE_ALPHA else 1f
+            // Done: how it went (average power against its target, heart rate) in place of % FTP · zone
+            val ridden = if (i < current && i != chosen) averages?.get(i)?.let { summary(plan.steps[i], it) } else null
+            row.detail.text = ridden ?: row.detailText
+            // Greyed once done, less so with its summary to read
+            row.view.alpha = if (i < current && i != chosen) (if (ridden != null) SUMMARY_ALPHA else DONE_ALPHA) else 1f
             if (row.view !== holding) row.view.background = when {
                 i == chosen -> chosenMark()
                 now -> marked()
@@ -323,7 +336,7 @@ class PlanSheetActivity : AppearanceActivity() {
                 emphasize(row.time, false)
             }
         }
-        showSets(s)
+        showSets(s, averages)
         showConfirm(s, chosen)
         where.text = when {
             System.currentTimeMillis() < hintUntil -> getString(if (s.notStarted) R.string.plan_hold_hint_start else R.string.plan_hold_hint)
@@ -354,7 +367,7 @@ class PlanSheetActivity : AppearanceActivity() {
      * Each set open or folded (the rider's tap wins; else open while the workout is in it), its
      * round while the workout is in it, and, folded, the time left in the whole set.
      */
-    private fun showSets(s: ScreenState) {
+    private fun showSets(s: ScreenState, averages: Map<Int, StepAverages.Avg>? = IntervalExtension.session?.stepAverages?.all()) {
         val current = if (s.finished) rows.size else s.stepIndex
         val running = !s.notStarted && !s.finished
         for (sv in setViews) {
@@ -363,9 +376,13 @@ class PlanSheetActivity : AppearanceActivity() {
             val open = userOpen[sv.set.first] ?: (inSet || chosenHere)
             sv.body.visibility = if (open) View.VISIBLE else View.GONE
             sv.chevron.text = if (open) OPEN else CLOSED
-            sv.header.alpha = if (current > sv.set.last) DONE_ALPHA else 1f
             val round = if (inSet && running) getString(R.string.plan_set_round, sv.set.roundOf(current), sv.set.reps) else null
-            sv.detail.text = listOfNotNull(sv.pattern, round).joinToString(" · ")
+            // Done: the set's work power against its target and its heart rate, in place of its pattern
+            val done = current > sv.set.last
+            val setAvg = if (done && averages != null) StepAverages.ofSet((sv.set.first..sv.set.last).mapNotNull { averages[it] }, sv.work.mapNotNull { averages[it] }) else null
+            val plan = s.plan
+            sv.detail.text = if (setAvg != null && plan != null) summary(plan.steps[sv.work.first()], setAvg, sv.workName) else listOfNotNull(sv.pattern, round).joinToString(" · ")
+            sv.header.alpha = if (done) (if (setAvg != null) SUMMARY_ALPHA else DONE_ALPHA) else 1f
             val here = inSet && running && !open
             if (sv.header !== holding) sv.header.background = setCard(folded = !open, current = here, chosen = chosenHere && !open)
             // Room under the words for the card stacked behind a folded set
@@ -503,6 +520,40 @@ class PlanSheetActivity : AppearanceActivity() {
         confirmBar.visibility = View.VISIBLE
     }
 
+    /**
+     * How a done interval (or set, after [name]) went: "344 W · ♥ 163", the power coloured against
+     * its target like the ride screen's number (on a heart-rate step, the heart rate is).
+     */
+    private fun summary(st: PlanStep, a: StepAverages.Avg, name: String? = null): CharSequence {
+        val sb = SpannableStringBuilder()
+        if (name != null) sb.append(name).append("  ")
+        val target = st.rangeAt(st.durationSec / 2)
+        fun part(text: String, value: Int?, judged: Boolean) {
+            if (sb.isNotEmpty() && !sb.endsWith("  ")) sb.append(" · ")
+            val start = sb.length
+            sb.append(text)
+            if (judged && target != null && value != null) {
+                val c = when {
+                    value < target.first -> R.color.watts_under
+                    value > target.last -> R.color.watts_over
+                    else -> R.color.watts_in_range
+                }
+                sb.setSpan(ForegroundColorSpan(getColor(c)), start, sb.length, 0)
+                sb.setSpan(StyleSpan(Typeface.BOLD), start, sb.length, 0)
+            }
+        }
+        val watts = a.watts?.let { getString(R.string.plan_avg_watts, it) }
+        val hr = a.hr?.let { getString(R.string.plan_avg_hr, it) }
+        if (st.hr) {
+            hr?.let { part(it, a.hr, true) }
+            watts?.let { part(it, a.watts, false) }
+        } else {
+            watts?.let { part(it, a.watts, true) }
+            hr?.let { part(it, a.hr, false) }
+        }
+        return sb
+    }
+
     /** The interval chosen to jump to: Karoo yellow, like "Confirm move". */
     private fun chosenMark() = rounded(getColor(R.color.segment_track), dp(8).toFloat()).apply { setStroke(dp(3), getColor(R.color.karoo_yellow)) }
 
@@ -623,6 +674,7 @@ class PlanSheetActivity : AppearanceActivity() {
         private const val SLIDE_MS = 250L
         private const val DIM = 0.35f
         private const val DONE_ALPHA = 0.45f
+        private const val SUMMARY_ALPHA = 0.8f
         private const val CLOSED = "▸"
         /** How long to hold an interval to choose it. */
         private const val HOLD_MS = 800L

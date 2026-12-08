@@ -75,6 +75,8 @@ class WorkoutSession(
     private var workoutMaxPower = 0
     /** The ride's calories when the workout started (its own calories are what's added since). */
     private var caloriesAtStart: Int? = null
+    /** Each interval as ridden, for the plan sheet's summary of the intervals done. */
+    val stepAverages = StepAverages()
 
     private fun workoutRunning(st: ScreenState = _state.value) =
         recording && st.plan != null && !st.finished && !st.workoutPaused && !st.notStarted
@@ -90,6 +92,7 @@ class WorkoutSession(
         workoutCadSamples = 0
         workoutMaxPower = 0
         caloriesAtStart = _state.value.calories
+        stepAverages.reset()
         _state.update { it.copy(summary = null, live = null) }
     }
 
@@ -187,14 +190,14 @@ class WorkoutSession(
             // Cadence, for when it replaces heart rate (Settings › Cadence picks the smoothing).
             store.cadenceSmoothing.flatMapLatest { karoo.streamDataFlow(it.cadence) }.collect { s ->
                 val cad = s.single()?.roundToInt()
-                if (cad != null && cad > 0 && workoutRunning()) { workoutCadSum += cad; workoutCadSamples++ }
+                if (cad != null && cad > 0 && workoutRunning()) { workoutCadSum += cad; workoutCadSamples++; stepAverages.cadence(_state.value.stepIndex, cad) }
                 _state.update { it.copy(cadence = cad, cadenceSensor = SensorState.of(s)) }
             }
         }
         scope.launch {
             karoo.streamDataFlow(DataType.Type.HEART_RATE).collect { s ->
                 val hr = s.single()?.roundToInt()
-                if (hr != null && hr > 0 && workoutRunning()) { workoutHrSum += hr; workoutHrSamples++ }
+                if (hr != null && hr > 0 && workoutRunning()) { workoutHrSum += hr; workoutHrSamples++; stepAverages.heartRate(_state.value.stepIndex, hr) }
                 _state.update { it.copy(heartRate = hr, hrSensor = SensorState.of(s), sampleSeq = if (it.hrStep) it.sampleSeq + 1 else it.sampleSeq) }
             }
         }
@@ -927,6 +930,7 @@ class WorkoutSession(
             workoutPowerSamples++
             workoutNp.add(now(), watts)
             workoutMaxPower = maxOf(workoutMaxPower, watts.roundToInt())
+            stepAverages.power(st.stepIndex, watts)
         }
         _state.update {
             it.copy(
