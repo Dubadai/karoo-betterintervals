@@ -2,7 +2,9 @@ package com.daviddokakis.karoointerval
 
 import android.content.Context
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import com.dsi.ant.plugins.antplus.pcc.AntPlusFitnessEquipmentPcc
 import com.dsi.ant.plugins.antplus.pcc.defines.RequestAccessResult
 import com.dsi.ant.plugins.antplus.pccbase.PccReleaseHandle
@@ -108,32 +110,46 @@ class TrainerSensor(
                 emitter.onNext(OnManufacturerInfo(ManufacturerInfo(makerName(manufacturerId), n.toString(), model.toString())))
             }
         }
-        // The Karoo wants a reading every second, even if unchanged; nothing when the trainer is quiet.
+        // The Karoo wants a reading every second, even if unchanged; nothing when the trainer is
+        // quiet. The ride's distance goes on a steady half-second beat of its own thread, from the
+        // newest speed, so neither a busy main thread nor a pause in the trainer's pages loses any
+        // (8 Dec: one second in five went uncounted, 26.9 km against 32.7 km by speed).
         val steps = DistanceSteps()
+        val beatThread = HandlerThread("trainer-sensor").apply { start() }
+        val beat = Handler(beatThread.looper)
+        val startedAt = SystemClock.uptimeMillis()
+        var beats = 0L
+        var minuteMetres = 0.0
         val tick = object : Runnable {
             override fun run() {
+                beats++
                 val r = l.last
                 val now = System.currentTimeMillis()
-                if (r != null && now - r.atMs < STALE_MS) {
-                    r.watts?.let { emitter.onNext(point(DataType.Source.POWER, DataType.Field.POWER, it.toDouble(), uid)) }
+                val fresh = r != null && now - r.atMs < STALE_MS
+                if (fresh && beats % 2 == 0L) {
+                    r!!.watts?.let { emitter.onNext(point(DataType.Source.POWER, DataType.Field.POWER, it.toDouble(), uid)) }
                     r.cadence?.let { emitter.onNext(point(DataType.Source.CADENCE, DataType.Field.CADENCE, it.toDouble(), uid)) }
                     r.speedMps?.let { emitter.onNext(point(DataType.Source.SPEED, DataType.Field.SPEED, it, uid)) }
-                    // Speed alone doesn't add up the ride's distance: the Karoo wants the metres since the last reading.
-                    val metres = steps.next(r.speedMps, now)
-                    if (metres > 0) emitter.onNext(point(DISTANCE_STEP, DataType.Field.DISTANCE, metres, uid))
-                } else {
-                    steps.reset()
                 }
-                main.postDelayed(this, 1_000)
+                // Speed alone doesn't add up the ride's distance: the Karoo wants the metres since the last step.
+                val metres = steps.next(r?.speedMps, r?.atMs, now)
+                if (metres > 0) emitter.onNext(point(DISTANCE_STEP, DataType.Field.DISTANCE, metres, uid))
+                minuteMetres += metres
+                if (beats % (60_000 / DistanceSteps.BEAT_MS) == 0L) {
+                    Timber.i("Sensor: %.0f m in the last minute (%s)", minuteMetres, steps.drain())
+                    minuteMetres = 0.0
+                }
+                beat.postAtTime(this, startedAt + (beats + 1) * DistanceSteps.BEAT_MS)
             }
         }
         Timber.i("Sensor: Karoo connects to trainer %d", n)
         karoo.dispatch(RequestAnt(RADIO_ID))
         link.attachSensor(n, l)
-        main.post(tick)
+        beat.postAtTime(tick, startedAt + DistanceSteps.BEAT_MS)
         emitter.setCancellable {
             Timber.i("Sensor: Karoo lets go of trainer %d", n)
-            main.removeCallbacks(tick)
+            beat.removeCallbacks(tick)
+            beatThread.quitSafely()
             link.detachSensor(l)
             karoo.dispatch(ReleaseAnt(RADIO_ID))
         }
@@ -173,35 +189,44 @@ class TrainerSensor(
 }
 
 /**
- * The ride distance the sensor hands the Karoo, a step per reading: the trainer's speed × the time
- * since the last reading. No step for the first reading or after a gap, so a dropout never adds a
- * jump.
+ * The ride distance the sensor hands the Karoo: a step every [BEAT_MS], the trainer's newest speed
+ * × the beat. The speed holds for [HOLD_MS] while the trainer's pages pause (a busy ANT+ link), so
+ * a pause costs nothing; longer than that, the trainer has gone and no distance adds up.
  *
  * Not the trainer's own distance count: through the ANT+ plugin the original Tacx NEO's count
  * stalls for 10–15 s at a time and never makes it up, the more the faster the rider (5 Dec, 75 min
- * at 34 km/h: 25.3 km counted against 41.9 km by speed; 3 Dec at 21 km/h: 92 %). The speed is what
- * the Karoo shows and averages, so the distance now agrees with it.
+ * at 34 km/h: 25.3 km counted against 41.9 km by speed; 3 Dec at 21 km/h: 92 %). Nor the time
+ * since the last step, measured: on 8 Dec that lost one second in five, while a probe sensor's
+ * steady beats (0.25–1 s, fixed metres) were counted in full.
  */
 class DistanceSteps {
-    private var lastAtMs: Long? = null
+    private var speed: Double? = null
+    private var speedAtMs = 0L
+    private var beats = 0
+    private var held = 0
+    private var without = 0
 
-    /** Metres since the previous reading. */
-    fun next(speedMps: Double?, nowMs: Long): Double {
-        val prevAtMs = lastAtMs
-        lastAtMs = nowMs
-        if (prevAtMs == null) return 0.0
-        val sec = (nowMs - prevAtMs) / 1000.0
-        // After a gap: start again from here
-        if (sec <= 0 || sec > MAX_GAP_S) return 0.0
-        return (speedMps ?: 0.0).coerceIn(0.0, MAX_MPS) * sec
+    /** Metres for one beat at [nowMs], with the trainer's newest [speedMps] read at [atMs]. */
+    fun next(speedMps: Double?, atMs: Long?, nowMs: Long): Double {
+        if (speedMps != null && atMs != null && atMs >= speedAtMs) { speed = speedMps; speedAtMs = atMs }
+        beats++
+        val s = speed?.takeIf { nowMs - speedAtMs <= HOLD_MS }
+        when {
+            s == null -> without++
+            nowMs - speedAtMs > FRESH_MS -> held++
+        }
+        return (s ?: 0.0).coerceIn(0.0, MAX_MPS) * BEAT_MS / 1000.0
     }
 
-    fun reset() {
-        lastAtMs = null
-    }
+    /** "120 beats, 3 on a held speed, 0 without": since the last call, for the log. */
+    fun drain(): String = "$beats beats, $held on a held speed, $without without".also { beats = 0; held = 0; without = 0 }
 
     companion object {
-        private const val MAX_GAP_S = 3.0
+        const val BEAT_MS = 500L
+        /** A reading this old is the trainer's latest as it comes. */
+        private const val FRESH_MS = 1_500L
+        /** How long a speed carries on while the trainer's pages pause. */
+        const val HOLD_MS = 10_000L
         /** 108 km/h: anything faster is a glitch. */
         private const val MAX_MPS = 30.0
     }
