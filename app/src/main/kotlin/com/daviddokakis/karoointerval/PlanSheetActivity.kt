@@ -163,10 +163,10 @@ class PlanSheetActivity : AppearanceActivity() {
             val time = text(duration, 14f, R.color.settings_help).apply { gravity = Gravity.END }
             // Two lines, each with its own right end: name and target, then % FTP · zone (or the
             // trainer's mode) and time, so the second line keeps the width the time leaves it
-            fun line(left: TextView, right: TextView) = LinearLayout(this).apply {
+            fun line(left: TextView, right: TextView, lines: Int = 1) = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.BOTTOM
-                addView(left.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+                addView(left.apply { maxLines = lines; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
                 addView(right, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
             }
             val view = LinearLayout(this).apply {
@@ -177,7 +177,8 @@ class PlanSheetActivity : AppearanceActivity() {
                 addView(
                     LinearLayout(context).apply {
                         orientation = LinearLayout.VERTICAL
-                        addView(line(text(name, 15f, R.color.settings_title, medium = true), text(watts, 15f, R.color.settings_title, bold = true)))
+                        // A long name wraps to a second line rather than losing its end next to a wide target
+                        addView(line(text(name, 15f, R.color.settings_title, medium = true), text(watts, 15f, R.color.settings_title, bold = true), lines = 2))
                         addView(line(text(detail, 12f, R.color.settings_help), time))
                     },
                     LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f),

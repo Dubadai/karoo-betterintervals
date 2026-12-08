@@ -323,8 +323,6 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         v.setInt(R.id.btn_pause_icon, "setImageAlpha", ICON_ALPHA)
         v.setOnClickPendingIntent(R.id.btn_pause, pauseIntent)
         v.setOnClickPendingIntent(R.id.btn_resume, pauseIntent)
-        // The interval line opens the whole plan, sliding up over the ride (PlanSheetActivity)
-        v.setOnClickPendingIntent(R.id.interval_row, planIntent)
 
         // Interval number, or a yellow box while paused, or "Workout complete"
         if (ridePaused || s.workoutPaused) {
@@ -457,7 +455,9 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         // Taps may or may not reach a data field on Karoo; the bonus actions (remote buttons) always work.
         v.setOnClickPendingIntent(R.id.btn_skip, if (skipEnabled) nextIntent else null)
         v.setOnClickPendingIntent(R.id.btn_previous, previousIntent)
-        v.setOnClickPendingIntent(R.id.next_mid, cancelSelectionIntent)
+        // NEXT UP: while choosing a jump it cancels the choice; otherwise it opens the whole plan,
+        // sliding up over the ride (PlanSheetActivity). The biggest spot to tap on the screen.
+        v.setOnClickPendingIntent(R.id.next_mid, if (s.selectTarget != null) cancelSelectionIntent else planIntent)
         v.setOnClickPendingIntent(R.id.countdown_box, jumpNowIntent)
         v.setOnClickPendingIntent(R.id.btn_confirm, confirmIntent)
         v.setOnClickPendingIntent(R.id.btn_confirm_x, cancelMoveIntent)
@@ -617,7 +617,8 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
         }
         v.setTextViewText(R.id.ready_name, plan.name)
         v.setTextViewText(R.id.ready_total, formatClock(plan.totalSec))
-        v.setOnClickPendingIntent(R.id.ready_row, planIntent)
+        // FIRST UP opens the whole plan, as NEXT UP does during the ride
+        v.setOnClickPendingIntent(R.id.next_mid, planIntent)
 
         // Start countdown (5 s): the button counts down too (the seconds above TAP TO CANCEL, filling
         // with its darker colour) and a tap on it cancels. The First up box becomes the usual jump
