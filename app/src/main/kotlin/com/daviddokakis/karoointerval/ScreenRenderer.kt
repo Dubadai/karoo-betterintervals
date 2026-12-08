@@ -271,13 +271,18 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
                     else -> null
                 },
             )
+            // Cadence on a step with a cadence target: the tile in the power range's colours
+            // (blue under, green on, red over) and its target after the label
+            val cad = if (show.item == TileItem.CADENCE) cadenceState(s) else null
+            if (cad != null && s.cadenceColours.tile) setBg(v, container, cad.first)
             tileArt(
                 v, img, hide, tileW, 75 * density,
                 show.icons,
-                show.label, show.value, ink,
+                cad?.let { "${show.label} ${cadenceTarget(s)}" } ?: show.label, show.value, ink,
                 landing = landing?.takeIf { show.item == TileItem.TARGET },
                 empty = show.empty,
                 centred = s.tilesCentred,
+                valueInk = cad?.second?.takeIf { s.cadenceColours.number }?.let(::color) ?: ink,
             )
         }
         tile(R.id.lap_tile, R.id.lap_tile_img, listOf(R.id.icon_lap, R.id.icon_bolt, R.id.lap_avg_label, R.id.lap_avg), leftItems, leftShow, lapNpToggleIntent)
@@ -464,6 +469,28 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
     }
 
     private enum class RangeState { UNDER, IN, OVER }
+
+    /**
+     * The cadence tile's background and number colour while the step has a cadence target and
+     * cadence comes in: the power range's (under, on, over). Null otherwise.
+     */
+    private fun cadenceState(s: ScreenState): Pair<Int, Int>? {
+        val range = s.cadenceRange ?: return null
+        val rpm = s.cadence ?: return null
+        return when {
+            rpm < range.first -> R.drawable.bg_cad_under to R.color.watts_under
+            rpm > range.last -> R.drawable.bg_cad_over to R.color.watts_over
+            else -> R.drawable.bg_cad_in to R.color.watts_in_range
+        }
+    }
+
+    /** The step's cadence target for the tile's label: "90" (one number) or "85-95". */
+    private fun cadenceTarget(s: ScreenState): String {
+        val st = s.currentStep ?: return ""
+        val lo = st.cadLow ?: st.cadHigh ?: return ""
+        val hi = st.cadHigh ?: lo
+        return if (lo == hi) "$lo" else "$lo-$hi"
+    }
 
     /**
      * Where 3 s power sits against the target range, or null when the colours shouldn't show:
@@ -899,10 +926,10 @@ class ScreenRenderer(private val context: Context, private val config: ViewConfi
     private fun tileArt(
         v: RemoteViews, img: Int, hide: List<Int>, w: Float, h: Float, icons: List<TileArt.Glyph>, label: String, value: String,
         ink: Int = color(R.color.text), landing: String? = null, arrowColor: Int = 0, empty: String? = null,
-        centred: Boolean = false,
+        centred: Boolean = false, valueInk: Int = ink,
     ) {
         val k = density / 1.875f
-        val bmp = TileArt.draw(res, w.roundToInt(), h.roundToInt(), k, icons, label.uppercase(), value, ink, ink, landing, arrowColor, empty, centred)
+        val bmp = TileArt.draw(res, w.roundToInt(), h.roundToInt(), k, icons, label.uppercase(), value, ink, valueInk, landing, arrowColor, empty, centred)
         v.setImageViewBitmap(img, bmp)
         v.setContentDescription(img, "$label ${empty ?: value}")
         hide.forEach { v.setViewVisibility(it, View.GONE) }

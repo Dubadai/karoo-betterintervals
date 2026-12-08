@@ -111,6 +111,10 @@ data class ScreenState(
     val powerSmoothing: Smoothing = Smoothing.S5,
     /** Tiles setting: Outline (border only) instead of Tonal (grey fill). */
     val tileOutline: Boolean = false,
+    /** Settings › Cadence: rpm either side of a cadence number that count as on target (0: no colours). */
+    val cadenceTolerance: Int = PlanStep.CADENCE_TOLERANCE,
+    /** Settings › Cadence: where the cadence tile's colours go. */
+    val cadenceColours: CadenceColours = CadenceColours.BOTH,
     /** Settings › Tiles › Centre labels and numbers (the workout screen's two tiles). */
     val tilesCentred: Boolean = false,
     /** Settings › Top row › Heart rate in its zone colour. */
@@ -200,6 +204,9 @@ data class ScreenState(
     /** The current step runs on heart rate: heart rate is the big number, power goes where heart rate was. */
     val hrStep: Boolean get() = currentStep?.hr == true
 
+    /** The current step's cadence target range while the workout runs (not before START, paused or done). */
+    val cadenceRange: IntRange? get() = currentStep?.takeIf { cadenceTolerance > 0 && !notStarted && !finished && !workoutPaused && !paused }?.cadenceRange(cadenceTolerance)
+
     /** A Karoo bar covers the field's top (its PAUSE strip, or "Searching GPS…"), gear included. */
     val karooBarOnTop: Boolean get() = paused || gpsSearching
 
@@ -279,6 +286,13 @@ data class WorkoutSummary(
  * ones switched on, in this order (docs/design/more-control). Stored by name.
  */
 enum class TileItem { LAP_AVG, LAP_NP, RIDE_AVG, TARGET, HEART_RATE, CADENCE, CALORIES, SPEED }
+
+/** Settings › Cadence › Colours: where the cadence tile shows how the cadence sits against its target. */
+enum class CadenceColours(val number: Boolean, val tile: Boolean, val label: Int) {
+    NUMBER(true, false, R.string.cadence_colours_number),
+    TILE(false, true, R.string.cadence_colours_tile),
+    BOTH(true, true, R.string.cadence_colours_both),
+}
 
 /**
  * Settings › Zone colours: the workout chart's power zone colours (Z1…Z7), light and dark, and an

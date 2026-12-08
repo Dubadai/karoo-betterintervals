@@ -175,6 +175,23 @@ class SettingsActivity : AppearanceActivity() {
                 render()
             },
         )
+        // On a step with a cadence target: the cadence tile in the power range's colours
+        form.addView(settingsSubLabel(getString(R.string.cadence_target)))
+        form.addView(settingsIntro(getString(R.string.cadence_target_help)))
+        form.addView(
+            settingsSegmented(CADENCE_TOLERANCES.map { (if (it == 0) getString(R.string.off) else getString(R.string.cadence_tolerance_rpm, it)) to it }, store.cadenceTolerance.value) { rpm ->
+                store.setCadenceTolerance(rpm)
+                render()
+            },
+        )
+        if (store.cadenceTolerance.value > 0) {
+            form.addView(
+                settingsSegmented(CadenceColours.entries.map { getString(it.label) to it }, store.cadenceColours.value) { picked ->
+                    store.setCadenceColours(picked)
+                    render()
+                },
+            )
+        }
         form.addView(settingsDivider())
 
         // Trainer (indoors): ERG on an indoor ride profile (docs/design/indoor-erg)
@@ -282,6 +299,8 @@ class SettingsActivity : AppearanceActivity() {
     companion object {
         internal val BLUETOOTH_PERMISSIONS = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
         internal val RECOVERY_CHOICES = listOf(40, 50, 60)
+        /** Settings › Cadence › On a cadence target: off, or this many rpm either side of the target. */
+        internal val CADENCE_TOLERANCES = listOf(0, 3, 4, 5)
     }
 
     private fun topName(t: TopRow) = getString(

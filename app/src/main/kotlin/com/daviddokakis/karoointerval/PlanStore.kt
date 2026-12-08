@@ -210,6 +210,29 @@ class PlanStore private constructor(context: Context) {
         _cadenceSmoothing.value = value
     }
 
+    private val _cadenceTolerance = MutableStateFlow(prefs.getInt(KEY_CADENCE_TOLERANCE, PlanStep.CADENCE_TOLERANCE))
+
+    /**
+     * Settings › Cadence › On a cadence target: how many rpm either side of one cadence number count
+     * as on target (0: the cadence tile never colours).
+     */
+    val cadenceTolerance: StateFlow<Int> = _cadenceTolerance
+
+    fun setCadenceTolerance(rpm: Int) {
+        prefs.edit().putInt(KEY_CADENCE_TOLERANCE, rpm).apply()
+        _cadenceTolerance.value = rpm
+    }
+
+    private val _cadenceColours = MutableStateFlow(enumPref(KEY_CADENCE_COLOURS, CadenceColours.entries, CadenceColours.BOTH))
+
+    /** Settings › Cadence › Colours: on the cadence number, the tile behind it, or both. */
+    val cadenceColours: StateFlow<CadenceColours> = _cadenceColours
+
+    fun setCadenceColours(value: CadenceColours) {
+        prefs.edit().putString(KEY_CADENCE_COLOURS, value.name).apply()
+        _cadenceColours.value = value
+    }
+
     private val _tileOutline = MutableStateFlow(prefs.getBoolean(KEY_TILE_OUTLINE, false))
 
     /** Tiles (Settings page): Tonal (a grey fill) or Outline (a border like Next up, no fill). */
@@ -476,6 +499,8 @@ class PlanStore private constructor(context: Context) {
         /** The old "Heart rate or cadence" setting, read once for the top row (see _topRow). */
         private const val KEY_SECOND_FIELD = "second_field"
         private const val KEY_CADENCE_SMOOTHING = "cadence_smoothing"
+        private const val KEY_CADENCE_TOLERANCE = "cadence_tolerance"
+        private const val KEY_CADENCE_COLOURS = "cadence_colours"
         private const val KEY_WEEK_JSON = "week_json"
         private const val KEY_WEEK_SYNCED = "week_synced"
         private const val KEY_INTRO_DONE = "intro_done"

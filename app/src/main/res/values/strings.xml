@@ -112,6 +112,13 @@
     <string name="lap_cadence">Lap cad</string>
     <string name="cadence_smoothing">Cadence</string>
     <string name="cadence_smoothing_help">The cadence: instant, or averaged over 3, 5 or 10 seconds.</string>
+    <!-- Settings › Cadence: the cadence tile on a step with a cadence target -->
+    <string name="cadence_target">On a cadence target</string>
+    <string name="cadence_target_help">When a step has a cadence target (\"90rpm\" or \"85-95rpm\" in intervals.icu), the cadence tile shows it after its label and turns blue under it, green on it, red over it. One number counts as on target within this many rpm either side; a range as written.</string>
+    <string name="cadence_tolerance_rpm">±%1$d</string>
+    <string name="cadence_colours_number">Number</string>
+    <string name="cadence_colours_tile">Tile</string>
+    <string name="cadence_colours_both">Both</string>
     <string name="example_description">Example of the workout screen with these settings: interval 4 of 10 at 280 watts.</string>
     <string name="start_workout">Start workout</string>
     <string name="first_up">First up</string>
