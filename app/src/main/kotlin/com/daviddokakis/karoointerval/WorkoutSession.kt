@@ -388,6 +388,29 @@ class WorkoutSession(
         }
     }
 
+    /**
+     * The plan sheet: an interval held down there. Before START it becomes the interval to start
+     * from, as ⏮ / ⏭ pick it on the ready screen. During the workout it is chosen the way ⏮ / ⏭
+     * choose a jump, so nothing moves until "Confirm move" (and the choice cancels itself if left
+     * alone); the current interval means "restart it". A jump already counting down gives way.
+     */
+    fun chooseStep(index: Int) {
+        scope.launch {
+            val st = _state.value
+            if (st.plan == null || st.finished || index !in 0 until st.stepCount) return@launch
+            if (st.notStarted) {
+                cancelCountdown()
+                if (index != st.stepIndex) _state.update { it.copy(stepIndex = index, elapsedInStepSec = 0, resumeFromSec = null) }
+                Timber.i("Start step -> ${index + 1} (plan sheet)")
+                return@launch
+            }
+            cancelCountdown()
+            Timber.i("Jump chosen in the plan sheet: ${index + 1} (current ${st.stepIndex + 1})")
+            select(if (index == st.stepIndex) 2 * index - 1 else 2 * index)
+            stopAutoConfirm()
+        }
+    }
+
     /** Tap on the countdown: skip the rest of it and start the chosen interval now. */
     fun jumpNow() {
         scope.launch {

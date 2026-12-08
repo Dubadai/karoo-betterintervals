@@ -1,8 +1,11 @@
 package com.daviddokakis.karoointerval
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ClipDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -14,11 +17,13 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.animation.AccelerateInterpolator
 import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -28,13 +33,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import kotlin.math.abs
 
 /**
  * The whole workout over the ride: a tap on NEXT UP (FIRST UP before START) slides this sheet
  * up from the bottom, like the Karoo's own lap summary, with every interval: its name, time and
  * target, the trainer's mode on a tagged step ("ERG off · resistance 30 %"). Intervals done are
  * greyed out; the current one is marked and counts down. A repeat set folds under one row
- * ("Main set × 8"), open while the workout is in it. It follows the workout as it runs and
+ * ("Main set × 8"), open while the workout is in it. Holding an interval chooses it (see
+ * [attachHold]). It follows the workout as it runs and
  * scrolls to the current interval. A tap above it, the ✕, Back, or [IDLE_MS] without a touch closes
  * it. The ride keeps recording underneath; the top of the ride screen stays in view.
  */
@@ -48,14 +55,25 @@ class PlanSheetActivity : AppearanceActivity() {
     private lateinit var sheet: LinearLayout
     private lateinit var scroll: ScrollView
     private lateinit var where: TextView
+    /** The jump chosen in the sheet, waiting for a tap: what it is, ✕ and "Confirm move". */
+    private lateinit var confirmBar: LinearLayout
+    private lateinit var confirmLabel: TextView
+    private var stepNames: List<String> = emptyList()
     private lateinit var list: LinearLayout
     private var rows: List<Row> = emptyList()
     private var setViews: List<SetView> = emptyList()
     /** Sets the rider opened or folded with a tap, by their first step. */
     private val userOpen = HashMap<Int, Boolean>()
     private var lastState: ScreenState? = null
+    /** The row being held down (its fill runs over [HOLD_MS]); [show] leaves its background alone. */
+    private var holding: View? = null
+    private var holdAnim: ValueAnimator? = null
+    /** Until when the header's second line shows the "hold to jump" hint instead of where the workout is. */
+    private var hintUntil = 0L
     private var planId: String? = null
     private var shownStep = -1
+    /** The chosen jump the list last scrolled to, so a new choice is brought into view once. */
+    private var shownChosen: Int? = null
     private var closing = false
 
     /** One interval's row: the views that change as the workout runs. */
@@ -134,6 +152,7 @@ class PlanSheetActivity : AppearanceActivity() {
             addView(header, MATCH_PARENT, WRAP_CONTENT)
             addView(View(context).apply { setBackgroundColor(getColor(R.color.settings_divider)) }, MATCH_PARENT, dp(1))
             addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            addView(confirmBar(), MATCH_PARENT, WRAP_CONTENT)
         }
         root = FrameLayout(this).apply {
             setOnClickListener { close() } // the dimmed ride above the sheet
@@ -154,7 +173,7 @@ class PlanSheetActivity : AppearanceActivity() {
         IntervalExtension.session?.let { session ->
             scope.launch {
                 session.state
-                    .map { Triple(it.plan, it.stepIndex, it.elapsedInStepSec) to (it.notStarted to it.finished) }
+                    .map { Triple(it.plan, it.stepIndex, it.elapsedInStepSec) to listOf(it.notStarted, it.finished, it.selectTarget, it.selectRestart) }
                     .distinctUntilChanged()
                     .collect { _ -> show(session.state.value) }
             }
@@ -177,6 +196,7 @@ class PlanSheetActivity : AppearanceActivity() {
         val docSteps = doc?.let { leafStepsOf(it, plan) }
         val sets = doc?.optJSONObject("workout_doc")?.optJSONArray("steps")?.let { stepSets(it, plan.steps.size) }.orEmpty()
         val described = plan.steps.mapIndexed { i, st -> describeStep(docSteps?.getOrNull(i), st, plan) }
+        stepNames = described.map { it.first }
         val colorsOf = plan.steps.map { st ->
             val za = if (st.hr) null else Zones.zoneOf(st.startWatts, plan.ftp)
             val zb = if (st.hr) null else Zones.zoneOf(st.endWatts, plan.ftp)
@@ -196,6 +216,7 @@ class PlanSheetActivity : AppearanceActivity() {
                 line(text(name, 15f, R.color.settings_title, medium = true), text(watts, 15f, R.color.settings_title, bold = true), lines = 2),
                 line(text(detail, 12f, R.color.settings_help), time),
             )
+            attachHold(view, i, onTap = null)
             Row(view, time, duration)
         }
         val built = mutableListOf<SetView>()
@@ -231,7 +252,8 @@ class PlanSheetActivity : AppearanceActivity() {
                 line(detail, time),
             ).apply { contentDescription = getString(R.string.plan_set_toggle) }
             val sv = SetView(set, header, chevron, body, detail, pattern, time, total)
-            header.setOnClickListener {
+            // A tap opens or folds the set; holding it chooses its first interval
+            attachHold(header, set.first) {
                 userOpen[set.first] = body.visibility != View.VISIBLE
                 lastState?.let { showSets(it) }
             }
@@ -284,10 +306,15 @@ class PlanSheetActivity : AppearanceActivity() {
         lastState = s
         val current = if (s.finished) rows.size else s.stepIndex
         val running = !s.notStarted && !s.finished
+        val chosen = s.selectTarget?.takeIf { running }
         rows.forEachIndexed { i, row ->
             val now = i == current && running
-            row.view.alpha = if (i < current) DONE_ALPHA else 1f
-            row.view.background = if (now) marked() else null
+            row.view.alpha = if (i < current && i != chosen) DONE_ALPHA else 1f
+            if (row.view !== holding) row.view.background = when {
+                i == chosen -> chosenMark()
+                now -> marked()
+                else -> null
+            }
             if (now) {
                 row.time.text = getString(R.string.plan_left, formatClock(s.intervalRemainingSec ?: 0))
                 emphasize(row.time, true)
@@ -297,10 +324,19 @@ class PlanSheetActivity : AppearanceActivity() {
             }
         }
         showSets(s)
+        showConfirm(s, chosen)
         where.text = when {
+            System.currentTimeMillis() < hintUntil -> getString(if (s.notStarted) R.string.plan_hold_hint_start else R.string.plan_hold_hint)
             s.finished -> getString(R.string.workout_complete)
             s.notStarted -> getString(R.string.plan_where_ready, rows.size, formatClock(plan.totalSec))
             else -> getString(R.string.plan_where, current + 1, rows.size, formatClock(s.workoutRemainingSec ?: 0))
+        }
+        // A new choice: bring it into view above the confirm bar
+        if (chosen != shownChosen && shownStep >= 0) {
+            shownChosen = chosen
+            // …and when it goes (✕, or left alone), back to where the workout is
+            val target = chosen ?: (current - 1).coerceAtLeast(0)
+            scroll.post { anchorOf(target)?.let { scroll.smoothScrollTo(0, (yInList(it) - if (chosen != null) dp(8) else 0).coerceAtLeast(0)) } }
         }
         // A new interval: bring it to the top, with the one before it just above (or its set's
         // header when the set is folded)
@@ -323,14 +359,15 @@ class PlanSheetActivity : AppearanceActivity() {
         val running = !s.notStarted && !s.finished
         for (sv in setViews) {
             val inSet = current in sv.set
-            val open = userOpen[sv.set.first] ?: inSet
+            val chosenHere = running && s.selectTarget?.let { it in sv.set } == true
+            val open = userOpen[sv.set.first] ?: (inSet || chosenHere)
             sv.body.visibility = if (open) View.VISIBLE else View.GONE
             sv.chevron.text = if (open) OPEN else CLOSED
             sv.header.alpha = if (current > sv.set.last) DONE_ALPHA else 1f
             val round = if (inSet && running) getString(R.string.plan_set_round, sv.set.roundOf(current), sv.set.reps) else null
             sv.detail.text = listOfNotNull(sv.pattern, round).joinToString(" · ")
             val here = inSet && running && !open
-            sv.header.background = setCard(folded = !open, current = here)
+            if (sv.header !== holding) sv.header.background = setCard(folded = !open, current = here, chosen = chosenHere && !open)
             // Room under the words for the card stacked behind a folded set
             sv.header.setPadding(dp(6), dp(6), dp(8), dp(if (open) 6 else 6 + STACK_DP))
             if (here) {
@@ -343,6 +380,140 @@ class PlanSheetActivity : AppearanceActivity() {
             }
         }
     }
+
+    /**
+     * Choosing an interval from the sheet, safe from stray touches: hold a row for [HOLD_MS] (it fills
+     * up as you hold; moving the finger, as when scrolling, lets go), and on the ride screen the
+     * choice still waits for "Confirm move". A short tap does [onTap] (a set's header opens or
+     * folds), or shows how it works.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachHold(view: View, step: Int, onTap: (() -> Unit)?) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var chosen = false
+        view.setOnTouchListener { v, ev ->
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = ev.x; downY = ev.y; chosen = false
+                    startHold(v) { chosen = true; choose(step) }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(ev.x - downX) > slop || abs(ev.y - downY) > slop) endHold()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val tap = holding === v && !chosen
+                    endHold()
+                    if (tap) if (onTap != null) onTap() else showHint()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> { endHold(); true }
+                else -> false
+            }
+        }
+    }
+
+    private fun startHold(v: View, done: () -> Unit) {
+        endHold()
+        holding = v
+        val fill = ClipDrawable(rounded(fillColor(), dp(8).toFloat()), Gravity.START, ClipDrawable.HORIZONTAL)
+        v.background = android.graphics.drawable.LayerDrawable(arrayOf(v.background ?: ColorDrawable(Color.TRANSPARENT), fill))
+        holdAnim = ValueAnimator.ofInt(0, 10_000).apply {
+            duration = HOLD_MS
+            addUpdateListener { fill.level = it.animatedValue as Int }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                private var cancelled = false
+                override fun onAnimationCancel(animation: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(animation: android.animation.Animator) { if (!cancelled) done() }
+            })
+            start()
+        }
+    }
+
+    /** Let go: the fill goes, the row gets its own background back. */
+    private fun endHold() {
+        holdAnim?.cancel()
+        holdAnim = null
+        if (holding == null) return
+        holding = null
+        lastState?.let { show(it) }
+    }
+
+    /**
+     * Held long enough: the workout takes the choice and the sheet asks for "Confirm move" at its
+     * foot (the ride screen asks too). Nothing moves until it is tapped; left alone, the choice
+     * cancels itself after 10 s. Before START the held interval simply becomes the start.
+     */
+    private fun choose(step: Int) {
+        holdAnim = null
+        holding = null
+        IntervalExtension.session?.chooseStep(step)
+        lastState?.let { show(it) }
+    }
+
+    /** The foot of the sheet while a jump is chosen: where it goes, ✕, and "Confirm move". */
+    private fun confirmBar(): View {
+        confirmLabel = text("", 13f, R.color.settings_help).apply { gravity = Gravity.CENTER; maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        val cancel = FrameLayout(this).apply {
+            background = getDrawable(R.drawable.bg_tile_tonal)
+            contentDescription = getString(R.string.cd_cancel_jump)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_x); setColorFilter(getColor(R.color.text)) }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
+            setOnClickListener { IntervalExtension.session?.cancelSelection() }
+        }
+        val confirm = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = getDrawable(R.drawable.bg_confirm_karoo)
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_check); setColorFilter(getColor(R.color.karoo_yellow_fg)) }, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+            addView(text(getString(R.string.confirm_move).uppercase(), 16f, R.color.karoo_yellow_fg, bold = true))
+            // The countdown runs on the ride screen, as for a jump chosen there
+            setOnClickListener { IntervalExtension.session?.confirmSelection(); close() }
+        }
+        confirmBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            isClickable = true
+            setPadding(dp(10), dp(6), dp(10), dp(10))
+            addView(View(context).apply { setBackgroundColor(getColor(R.color.settings_divider)) }, LinearLayout.LayoutParams(MATCH_PARENT, dp(1)).apply { bottomMargin = dp(6) })
+            addView(confirmLabel, MATCH_PARENT, WRAP_CONTENT)
+            addView(
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(cancel, LinearLayout.LayoutParams(dp(56), dp(52)).apply { marginEnd = dp(8) })
+                    addView(confirm, LinearLayout.LayoutParams(0, dp(52), 1f))
+                },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) },
+            )
+        }
+        return confirmBar
+    }
+
+    private fun showConfirm(s: ScreenState, chosen: Int?) {
+        if (chosen == null) { confirmBar.visibility = View.GONE; return }
+        val distance = chosen - s.stepIndex
+        val move = when {
+            s.selectRestart -> getString(R.string.restarting_interval)
+            distance > 0 -> resources.getQuantityString(R.plurals.jumping_ahead, distance, distance)
+            else -> resources.getQuantityString(R.plurals.jumping_back, -distance, -distance)
+        }
+        confirmLabel.text = "$move · ${chosen + 1} ${stepNames.getOrNull(chosen).orEmpty()}".trim()
+        confirmBar.visibility = View.VISIBLE
+    }
+
+    /** The interval chosen to jump to: Karoo yellow, like "Confirm move". */
+    private fun chosenMark() = rounded(getColor(R.color.segment_track), dp(8).toFloat()).apply { setStroke(dp(3), getColor(R.color.karoo_yellow)) }
+
+    /** A short tap on an interval: say how to choose one. */
+    private fun showHint() {
+        hintUntil = System.currentTimeMillis() + HINT_MS
+        lastState?.let { show(it) }
+        handler.postDelayed({ lastState?.let { show(it) } }, HINT_MS + 50)
+    }
+
+    private fun fillColor(): Int = getColor(R.color.settings_ring).let { Color.argb(0x73, Color.red(it), Color.green(it), Color.blue(it)) }
 
     /** The row to scroll to for a plan step: its own, or its set's header when the set is folded. */
     private fun anchorOf(step: Int): View? {
@@ -366,10 +537,14 @@ class PlanSheetActivity : AppearanceActivity() {
      * a second card peeking out under it, like a stack of the intervals it holds. Outlined while the
      * workout is in a folded set.
      */
-    private fun setCard(folded: Boolean, current: Boolean): Drawable {
+    private fun setCard(folded: Boolean, current: Boolean, chosen: Boolean = false): Drawable {
         val r = dp(8).toFloat()
         val front = rounded(getColor(R.color.segment_track), r).apply {
-            if (current) setStroke(dp(2), getColor(R.color.settings_ring)) else setStroke(dp(1), getColor(R.color.settings_divider))
+            when {
+                chosen -> setStroke(dp(3), getColor(R.color.karoo_yellow))
+                current -> setStroke(dp(2), getColor(R.color.settings_ring))
+                else -> setStroke(dp(1), getColor(R.color.settings_divider))
+            }
         }
         if (!folded) return front
         val back = rounded(getColor(R.color.segment_track), r).apply { setStroke(dp(1), getColor(R.color.settings_divider)) }
@@ -449,6 +624,9 @@ class PlanSheetActivity : AppearanceActivity() {
         private const val DIM = 0.35f
         private const val DONE_ALPHA = 0.45f
         private const val CLOSED = "▸"
+        /** How long to hold an interval to choose it. */
+        private const val HOLD_MS = 800L
+        private const val HINT_MS = 2_500L
         /** How far the card behind a folded set peeks out. */
         private const val STACK_DP = 5
         private const val OPEN = "▾"
