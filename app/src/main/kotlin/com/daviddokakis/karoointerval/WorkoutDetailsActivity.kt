@@ -101,7 +101,7 @@ class WorkoutDetailsActivity : AppearanceActivity() {
         val docSteps = leafStepsOf(event, plan)
         picture = Picture(ScreenState(plan = plan, hrZones = store.hrZones, zonePalette = palette)) { i ->
             val st = plan.steps[i]
-            val (name, watts, detail) = describe(docSteps?.get(i) ?: JSONObject(), st, plan)
+            val (name, watts, detail) = describeStep(docSteps?.get(i), st, plan)
             "$name · ${formatClock(st.durationSec)}" to listOf(watts, detail).filter { it.isNotEmpty() }.joinToString(" · ")
         }
         content.addView(picture, LinearLayout.LayoutParams(MATCH_PARENT, dp(PICTURE_ROOM + PICTURE_H)))
@@ -216,33 +216,9 @@ class WorkoutDetailsActivity : AppearanceActivity() {
         }
     }
 
-    /** An interval's name, its watts (or bpm) and its % of FTP and zone, for its row and the picture's bubble. */
-    private fun describe(json: JSONObject, st: PlanStep, plan: WorkoutPlan): Triple<String, String, String> {
-        val ftp = plan.ftp
-        val za = if (st.hr) null else Zones.zoneOf(st.startWatts, ftp)
-        val zb = if (st.hr) null else Zones.zoneOf(st.endWatts, ftp)
-        val name = stepName(json, st, ftp)
-        val unit = if (st.hr) "bpm" else "W"
-        val watts = when {
-            st.isRamp -> "${st.startWatts} → ${st.endWatts} $unit"
-            st.isRange && st.rangeLow != null && st.rangeHigh != null -> "${st.rangeLow}–${st.rangeHigh} $unit"
-            else -> "${st.avgWatts} $unit"
-        }
-        val pct = { w: Int -> if (ftp != null && ftp > 0) (w * 100.0 / ftp).roundToInt() else null }
-        val detail = when {
-            st.hr && st.pctUnit != null -> if (st.pctLow != st.pctHigh) "${st.pctLow}–${st.pctHigh} % ${pctName(st.pctUnit)}" else "${st.pctLow} % ${pctName(st.pctUnit)}"
-            st.hr -> ""
-            else -> listOfNotNull(
-                pct(st.startWatts)?.let { a -> val b = pct(st.endWatts)!!; if (st.isRamp) "$a–$b % FTP" else "${pct(st.avgWatts)} % FTP" },
-                za?.let { a -> val b = zb ?: a; if (a == b) "Z$a" else "Z${minOf(a, b)}–${maxOf(a, b)}" },
-            ).joinToString(" · ")
-        }
-        return Triple(name, watts, detail)
-    }
-
     /** One interval: a zone-coloured strip, its name and time; its watts, % of FTP and zone under them. */
     private fun stepRow(json: JSONObject, st: PlanStep, plan: WorkoutPlan, palette: ZonePalette, night: Boolean, indent: Int): View {
-        val (name, watts, detail) = describe(json, st, plan)
+        val (name, watts, detail) = describeStep(json, st, plan)
         val za = if (st.hr) null else Zones.zoneOf(st.startWatts, plan.ftp)
         val zb = if (st.hr) null else Zones.zoneOf(st.endWatts, plan.ftp)
         val colors = (if (st.hr) listOf(getColor(Zones.hrBarColor(st.avgWatts, store.hrZones, plan.lthr))) else listOf(za ?: 1, zb ?: za ?: 1).map { ZonePalette.boosted(palette.fill(it, night), night) })
@@ -273,8 +249,6 @@ class WorkoutDetailsActivity : AppearanceActivity() {
             addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         }
     }
-
-    private fun pctName(unit: String) = if (unit == "%lthr") "LTHR" else "HR"
 
     private fun text(value: String, sp: Float, color: Int, bold: Boolean = false, medium: Boolean = false) = TextView(this).apply {
         text = value
@@ -401,6 +375,36 @@ class WorkoutDetailsActivity : AppearanceActivity() {
         }
     }
 }
+
+/**
+ * An interval's name, its watts (or bpm) and its % of FTP and zone: for its row in the workout's
+ * details, the picture's bubble and the plan sheet over the ride. [json]: the step as intervals.icu
+ * wrote it, for its words (null: named from its zone).
+ */
+fun Context.describeStep(json: JSONObject?, st: PlanStep, plan: WorkoutPlan): Triple<String, String, String> {
+    val ftp = plan.ftp
+    val za = if (st.hr) null else Zones.zoneOf(st.startWatts, ftp)
+    val zb = if (st.hr) null else Zones.zoneOf(st.endWatts, ftp)
+    val name = stepName(json, st, ftp)
+    val unit = if (st.hr) "bpm" else "W"
+    val watts = when {
+        st.isRamp -> "${st.startWatts} → ${st.endWatts} $unit"
+        st.isRange && st.rangeLow != null && st.rangeHigh != null -> "${st.rangeLow}–${st.rangeHigh} $unit"
+        else -> "${st.avgWatts} $unit"
+    }
+    val pct = { w: Int -> if (ftp != null && ftp > 0) (w * 100.0 / ftp).roundToInt() else null }
+    val detail = when {
+        st.hr && st.pctUnit != null -> if (st.pctLow != st.pctHigh) "${st.pctLow}–${st.pctHigh} % ${pctName(st.pctUnit)}" else "${st.pctLow} % ${pctName(st.pctUnit)}"
+        st.hr -> ""
+        else -> listOfNotNull(
+            pct(st.startWatts)?.let { a -> val b = pct(st.endWatts)!!; if (st.isRamp) "$a–$b % FTP" else "${pct(st.avgWatts)} % FTP" },
+            za?.let { a -> val b = zb ?: a; if (a == b) "Z$a" else "Z${minOf(a, b)}–${maxOf(a, b)}" },
+        ).joinToString(" · ")
+    }
+    return Triple(name, watts, detail)
+}
+
+private fun pctName(unit: String) = if (unit == "%lthr") "LTHR" else "HR"
 
 /**
  * A planned workout's numbers: time, TSS, IF, average power, NP and calories. TSS and IF come from

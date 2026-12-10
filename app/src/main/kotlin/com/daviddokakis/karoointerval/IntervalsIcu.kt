@@ -70,6 +70,7 @@ class IntervalsIcu(private val athleteId: String, private val apiKey: String) {
                 steps = steps,
                 ftp = ftp,
                 lthr = lthr,
+                sets = stepSets(doc.optJSONArray("steps")!!, steps.size),
             )
         }
 

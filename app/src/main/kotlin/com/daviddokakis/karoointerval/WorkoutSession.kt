@@ -75,6 +75,8 @@ class WorkoutSession(
     private var workoutMaxPower = 0
     /** The ride's calories when the workout started (its own calories are what's added since). */
     private var caloriesAtStart: Int? = null
+    /** Each interval as ridden, for the plan sheet's summary of the intervals done. */
+    val stepAverages = StepAverages()
 
     private fun workoutRunning(st: ScreenState = _state.value) =
         recording && st.plan != null && !st.finished && !st.workoutPaused && !st.notStarted
@@ -90,6 +92,7 @@ class WorkoutSession(
         workoutCadSamples = 0
         workoutMaxPower = 0
         caloriesAtStart = _state.value.calories
+        stepAverages.reset()
         _state.update { it.copy(summary = null, live = null) }
     }
 
@@ -164,9 +167,9 @@ class WorkoutSession(
         }
     }
 
-    /** Tapping the chart toggles between the whole workout and a zoom on the current interval. */
+    /** Tapping the chart goes from the whole workout to the current set (if in one), the current interval, and back. */
     fun toggleChartZoom() {
-        scope.launch { _state.update { it.copy(chartZoomed = !it.chartZoomed) } }
+        scope.launch { _state.update { it.copy(chartZoom = it.chartZoom.next(it.plan, it.stepIndex)) } }
     }
 
     fun start() {
@@ -187,14 +190,14 @@ class WorkoutSession(
             // Cadence, for when it replaces heart rate (Settings › Cadence picks the smoothing).
             store.cadenceSmoothing.flatMapLatest { karoo.streamDataFlow(it.cadence) }.collect { s ->
                 val cad = s.single()?.roundToInt()
-                if (cad != null && cad > 0 && workoutRunning()) { workoutCadSum += cad; workoutCadSamples++ }
+                if (cad != null && cad > 0 && workoutRunning()) { workoutCadSum += cad; workoutCadSamples++; stepAverages.cadence(_state.value.stepIndex, cad) }
                 _state.update { it.copy(cadence = cad, cadenceSensor = SensorState.of(s)) }
             }
         }
         scope.launch {
             karoo.streamDataFlow(DataType.Type.HEART_RATE).collect { s ->
                 val hr = s.single()?.roundToInt()
-                if (hr != null && hr > 0 && workoutRunning()) { workoutHrSum += hr; workoutHrSamples++ }
+                if (hr != null && hr > 0 && workoutRunning()) { workoutHrSum += hr; workoutHrSamples++; stepAverages.heartRate(_state.value.stepIndex, hr) }
                 _state.update { it.copy(heartRate = hr, hrSensor = SensorState.of(s), sampleSeq = if (it.hrStep) it.sampleSeq + 1 else it.sampleSeq) }
             }
         }
@@ -385,6 +388,29 @@ class WorkoutSession(
             selectJob = null
             selectionPos = null
             _state.update { it.copy(selectTarget = null, selectRestart = false, selectProgress = 0) }
+        }
+    }
+
+    /**
+     * The plan sheet: an interval held down there. Before START it becomes the interval to start
+     * from, as ⏮ / ⏭ pick it on the ready screen. During the workout it is chosen the way ⏮ / ⏭
+     * choose a jump, so nothing moves until "Confirm move" (and the choice cancels itself if left
+     * alone); the current interval means "restart it". A jump already counting down gives way.
+     */
+    fun chooseStep(index: Int) {
+        scope.launch {
+            val st = _state.value
+            if (st.plan == null || st.finished || index !in 0 until st.stepCount) return@launch
+            if (st.notStarted) {
+                cancelCountdown()
+                if (index != st.stepIndex) _state.update { it.copy(stepIndex = index, elapsedInStepSec = 0, resumeFromSec = null) }
+                Timber.i("Start step -> ${index + 1} (plan sheet)")
+                return@launch
+            }
+            cancelCountdown()
+            Timber.i("Jump chosen in the plan sheet: ${index + 1} (current ${st.stepIndex + 1})")
+            select(if (index == st.stepIndex) 2 * index - 1 else 2 * index)
+            stopAutoConfirm()
         }
     }
 
@@ -904,6 +930,7 @@ class WorkoutSession(
             workoutPowerSamples++
             workoutNp.add(now(), watts)
             workoutMaxPower = maxOf(workoutMaxPower, watts.roundToInt())
+            stepAverages.power(st.stepIndex, watts)
         }
         _state.update {
             it.copy(

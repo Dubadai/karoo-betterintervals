@@ -19,6 +19,22 @@
     <string name="left">%1$s left</string>
     <string name="lands_at">Lands at %1$s</string>
     <string name="step_summary">%1$s · %2$d W</string>
+    <!-- The plan sheet over the ride (a tap on the interval line) -->
+    <string name="plan_close">Close the plan</string>
+    <string name="plan_left">%1$s left</string>
+    <!-- A repeat set in the plan sheet: "× 8", "round 3 / 8" -->
+    <string name="plan_set_reps">× %1$d</string>
+    <string name="plan_set_round">round %1$d / %2$d</string>
+    <string name="plan_set_count">%1$d intervals</string>
+    <!-- A done interval in the plan sheet: its average power and heart rate -->
+    <string name="plan_avg_watts">%1$d W</string>
+    <string name="plan_avg_hr">♥ %1$d</string>
+    <!-- A short tap on an interval in the plan sheet -->
+    <string name="plan_hold_hint">Hold an interval to jump to it</string>
+    <string name="plan_hold_hint_start">Hold an interval to start from it</string>
+    <string name="plan_set_toggle">Show or hide the set\'s intervals</string>
+    <string name="plan_where">Interval %1$d / %2$d · %3$s to go</string>
+    <string name="plan_where_ready">%1$d intervals · %2$s</string>
     <string name="step_summary_ramp">%1$s · %2$d-%3$d W</string>
     <!-- A heart-rate step in Next up: bpm, or % of LTHR (tap the Target tile) -->
     <string name="step_summary_bpm">%1$s · %2$d bpm</string>

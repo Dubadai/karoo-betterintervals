@@ -50,6 +50,16 @@
             android:exported="false"
             android:theme="@style/AppTheme" />
 
+        <!-- The whole plan over the ride: slides up from the bottom when the interval line is tapped.
+             Its own task, so it opens over the ride and never over the Workouts page. -->
+        <activity
+            android:name=".PlanSheetActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="com.daviddokakis.karoointerval.plan"
+            android:theme="@style/PlanSheetTheme" />
+
         <!-- First-run introduction (shown once; Settings can show it again) -->
         <activity
             android:name=".IntroActivity"

@@ -51,6 +51,7 @@
         <!-- Interval number + time left + progress. The label (or the paused box) is centred on the
              time's digits, like free ride's CURRENT LAP TIME. -->
         <LinearLayout
+            android:id="@+id/interval_row"
             android:layout_marginStart="3dp"
             android:layout_marginEnd="3dp"
             android:layout_marginTop="4dp"

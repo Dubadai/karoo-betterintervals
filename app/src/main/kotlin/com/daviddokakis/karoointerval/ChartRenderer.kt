@@ -71,12 +71,19 @@ class ChartRenderer(private val context: Context) {
         val sidePad = 0f
         val plotW = width - 2 * sidePad
 
-        // Time window: the whole workout, or (zoomed) the current interval plus a little of the
-        // intervals either side for context.
+        // Time window: the whole workout; (zoomed) the set the workout is in, or the current
+        // interval, each with a little of what's either side for context.
         val current = plan.steps.getOrNull(state.stepIndex)
         // While a jump is being chosen or counted down, show the whole workout so the target is visible.
-        val zoomed = !card && state.chartZoomed && current != null && state.landTarget == null
-        val (winStart, winEnd) = if (zoomed && current != null) {
+        val zoomed = !card && state.chartZoom != ChartZoom.WORKOUT && current != null && state.landTarget == null
+        // The set zoom outside a set (the easy block between two) shows the interval
+        val set = plan.setOf(state.stepIndex)?.takeIf { state.chartZoom == ChartZoom.SET }
+        val (winStart, winEnd) = if (zoomed && set != null) {
+            val start = plan.startSecOf(set.first)
+            val end = plan.startSecOf(set.last + 1)
+            val pad = ((end - start) * SET_CONTEXT).toInt().coerceIn(ZOOM_MIN_PAD_SEC, ZOOM_MAX_PAD_SEC)
+            (start - pad).coerceAtLeast(0) to (end + pad).coerceAtMost(plan.totalSec)
+        } else if (zoomed && current != null) {
             val start = plan.startSecOf(state.stepIndex)
             val end = start + current.durationSec
             val pad = (current.durationSec * ZOOM_CONTEXT).toInt().coerceIn(ZOOM_MIN_PAD_SEC, ZOOM_MAX_PAD_SEC)
@@ -273,6 +280,8 @@ class ChartRenderer(private val context: Context) {
         }
         /** Zoomed view shows this share of the interval's length before and after it… */
         private const val ZOOM_CONTEXT = 0.15
+        /** The set zoom shows this share of the set's length before and after it (within the same limits). */
+        private const val SET_CONTEXT = 0.05
         /** …but at least / at most this many seconds. */
         private const val ZOOM_MIN_PAD_SEC = 20
         private const val ZOOM_MAX_PAD_SEC = 120

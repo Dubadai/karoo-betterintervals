@@ -6,4 +6,17 @@
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorAccent">@color/skip_bg</item>
     </style>
+
+    <!-- The plan sheet over the ride: see-through, so the ride shows above the sheet (it dims and
+         slides itself). -->
+    <style name="PlanSheetTheme" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <!-- Over the ride screen, which hides Android's status bar: hide it here too -->
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
 </resources>
